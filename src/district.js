@@ -14,8 +14,11 @@
 // and the pools of street light are unlit (MeshBasicMaterial), so no light is added and the
 // light count never changes. Placement draws from its own random stream.
 import * as THREE from 'three';
-import { mulberry, streetSignTexture, bannerTexture } from './textures.js';
-import { quietly } from './world.js';
+import { mulberry, streetSignTexture, bannerTexture, normalFromTexture } from './textures.js';
+import { quietly, artQuietly, toIndexed, QUIET_BATCHES } from './world.js';
+
+// the art upgrade's own batches here: merged off the main random stream (see World._flush)
+for (const k of ['drot', 'dshut:0', 'dshut:1', 'dshut:2']) QUIET_BATCHES.add(k);
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const UP = V(0, 1, 0);
@@ -80,7 +83,8 @@ function streaks(ctx, W, H, rnd, k) {
 }
 
 // Facade styles. One texture tile = 4 bays (6 m each) x 4 floors; windows are given per cell
-// as fractions from the cell's bottom-left, so lit-window quads line up with the painted ones.
+// as fractions from the cell's bottom-left. The walls are painted plain and the windows are
+// geometry (Builder._relief), except the glass curtain wall and the rotunda, which keep theirs.
 const STYLES = [
   { id: 'brick', fh: 3.1, wall: '#6f3527', wins: [[0.14, 0.38, 0.2, 0.8], [0.62, 0.86, 0.2, 0.8]], roof: 'flat', trim: 0 },
   { id: 'render', fh: 3.0, wall: '#b49064', wins: [[0.2, 0.36, 0.18, 0.8], [0.64, 0.8, 0.18, 0.8]], roof: 'mansard', trim: 1 },
@@ -90,7 +94,7 @@ const STYLES = [
 ];
 const S = Object.fromEntries(STYLES.map((s, i) => [s.id, i]));
 
-function facadeTile(si) {
+function facadeTile(si, painted = false) {
   const st = STYLES[si], rnd = mulberry(7700 + si * 13);
   const CW = 256, CH = 128, W = CW * 4, H = CH * 4;
   const [c, ctx] = canvas(W, H);
@@ -109,7 +113,7 @@ function facadeTile(si) {
     if (st.id === 'brick') { ctx.fillStyle = 'rgba(190,120,90,0.35)'; ctx.fillRect(cx, top + CH - 6, CW, 6); }
     if (st.id === 'deco') { ctx.fillStyle = 'rgba(120,105,80,0.28)'; ctx.fillRect(cx, top, 18, CH); ctx.fillRect(cx + CW - 18, top, 18, CH); ctx.fillStyle = 'rgba(255,250,235,0.4)'; for (let k = 0; k < 3; k++) ctx.fillRect(cx + CW / 2 - 30 + k * 24, top + 6, 12, 12); }
     if (st.id === 'glass') { ctx.fillStyle = '#4a545d'; ctx.fillRect(cx, top, CW, CH * 0.28); ctx.fillStyle = '#2a3036'; ctx.fillRect(cx, top + CH * 0.72, CW, 4); }
-    for (const [x0, x1, y0, y1] of st.wins) {
+    if (painted) for (const [x0, x1, y0, y1] of st.wins) {
       const [ax, ay] = R(x0, y1), [bx, by] = R(x1, y0), w = bx - ax, h = by - ay;
       const lit = rnd() < (st.id === 'glass' ? 0.22 : 0.16);
       const g = ctx.createLinearGradient(0, ay, 0, by);
@@ -218,6 +222,15 @@ function textTex(lines, { w = 512, h = 128, bg = '#111', fg = '#fff', font = 'bo
   return tex(c, false);
 }
 
+// wooden shutter slats: light, tinted per material
+function shutterTex() {
+  const [c, ctx] = canvas(64, 128);
+  ctx.fillStyle = '#e4e4e0'; ctx.fillRect(0, 0, 64, 128);
+  for (let y = 0; y < 128; y += 8) { ctx.fillStyle = 'rgba(0,0,0,0.32)'; ctx.fillRect(0, y, 64, 2); ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fillRect(0, y + 2, 64, 1); }
+  ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(0, 0, 5, 128); ctx.fillRect(59, 0, 5, 128); ctx.fillRect(0, 60, 64, 6);
+  return tex(c);
+}
+
 function poolTex() {
   const [c, ctx] = canvas(128, 128);
   const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
@@ -246,7 +259,7 @@ class Builder {
     const m = this.w.materials;
     const std = (o) => new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, ...o });
     const lit = (o) => new THREE.MeshBasicMaterial({ fog: true, ...o });
-    m.dfac = STYLES.map((s, i) => std({ map: facadeTile(i), roughness: s.id === 'glass' ? 0.3 : 0.9, metalness: s.id === 'glass' ? 0.5 : 0 }));
+    m.dfac = STYLES.map((s, i) => std({ map: facadeTile(i, s.id === 'glass'), roughness: s.id === 'glass' ? 0.3 : 0.9, metalness: s.id === 'glass' ? 0.5 : 0 }));
     m.dshop = SHOPS.map((s, i) => (s.lit ? lit({ map: shopTex(i) }) : std({ map: shopTex(i), roughness: 0.75 })));
     m.dlit = [0xffc77a, 0xffe0aa, 0xb8d0ff].map((c) => lit({ color: c }));
     m.dtrim = [0x5a2a1f, 0xd9d1c0, 0x39424a].map((c) => std({ color: c, roughness: 0.8 }));
@@ -273,6 +286,14 @@ class Builder {
       [textTex(['TABAC'], { w: 256, h: 128, bg: '#b3121b', fg: '#fff', font: 'bold 70px Arial' }), true],
     ];
     m.dsign = signs.map(([t, l]) => (l ? lit({ map: t, side: THREE.DoubleSide }) : std({ map: t, roughness: 0.5, side: THREE.DoubleSide })));
+    // the art upgrade's materials, on its own random stream: wall relief, the rotunda's
+    // painted windows, slatted shutters
+    artQuietly(() => {
+      STYLES.forEach((s, i) => { if (s.id !== 'glass') { m.dfac[i].normalMap = normalFromTexture(m.dfac[i].map, s.id === 'brick' ? 3 : 1.5); m.dfac[i].normalScale.set(0.8, 0.8); } });
+      m.drot = std({ map: facadeTile(S.stone, true) });
+      const slats = shutterTex();
+      m.dshut = [0x7f9aa0, 0x96806a, 0x71836c].map((c) => std({ map: slats, color: c, roughness: 0.7 }));
+    });
     this.streetSign = (line) => std({ map: streetSignTexture('10e Arr.', line), roughness: 0.4 });
     this.mats = { pool: m.dpool };
   }
@@ -322,13 +343,16 @@ class Builder {
     }
     // upper floors
     this.w.quad(`dfac:${spec.style}`, at(0, gh), d, UP, w, floors * fh, bays / 4, floors / 4);
-    // lit windows: quads over some of the painted ones
-    const litP = spec.litP ?? 0.13;
-    for (let f = 0; f < floors; f++) for (let b = 0; b < bays; b++) for (const [x0, x1, y0, y1] of st.wins) {
+    // lit windows: a glowing pane over some of the windows (the relief adds their frames)
+    const litP = spec.litP ?? 0.13, lit = new Set();
+    for (let f = 0; f < floors; f++) for (let b = 0; b < bays; b++) for (let wi = 0; wi < st.wins.length; wi++) {
+      const [x0, x1, y0, y1] = st.wins[wi];
       if (this.rng() > litP) continue;
       const k = st.id === 'glass' ? 2 : this.rng() < 0.75 ? 0 : 1;
       this.w.quad(`dlit:${k}`, at(b * bw + x0 * bw, gh + f * fh + y0 * fh, 0.035), d, UP, (x1 - x0) * bw, (y1 - y0) * fh);
+      lit.add(`${f}:${b}:${wi}`);
     }
+    artQuietly(() => this._relief(o, d, n, w, st, gh, fh, floors, bays, bw, H, spec.roof || st.roof, lit));
     // string course over the shops, cornice at the top
     const mid = at(w / 2);
     const band = (y, h, out, key) => { const c = mid.clone().addScaledVector(n, out / 2 - 0.05); this.box(key, w, h, out, c.x, y, c.z, ry); };
@@ -363,6 +387,80 @@ class Builder {
     // a sign hung on the facade
     if (spec.sign) spec.sign(at, ry, H);
     return H;
+  }
+
+  // The windows in relief, per style: glass from the window atlas in stone surrounds (brick),
+  // with slatted shutters (render), Haussmann trim with balconnettes (stone), three-pane
+  // windows between pilasters (deco), aluminium fins on the curtain wall (glass). Built inside
+  // artQuietly() on a random stream of its own, so the district's layout is unchanged.
+  _relief(o, d, n, w, st, gh, fh, floors, bays, bw, H, roof, lit) {
+    const rng = mulberry((Math.round(o.x * 73.1 + o.z * 19.7 + w * 7) | 0) + 911);
+    const ry = Math.atan2(-d.z, d.x), id = st.id;
+    const at = (s, y, k) => o.clone().addScaledVector(d, s).setY(y).addScaledVector(n, k);
+    const blk = (key, sx, sy, sz, s, y, k) => { const c = at(s, y, k); this.box(key, sx, sy, sz, c.x, c.y, c.z, ry); };
+    const pane = (s0, yb, ww, wh, k, out = 0.02) => this.w.quad('window', at(s0, yb, out), d, UP, ww, wh, (k + 1) / 4, 1, k / 4, 0);
+    const pick = () => { const r = rng(); return r < 0.12 ? 3 : r < 0.24 ? 2 : r < 0.62 ? 0 : 1; };
+    const pediment = (s, y, span, rise, proud) => {
+      const sh = new THREE.Shape([new THREE.Vector2(-span / 2, 0), new THREE.Vector2(span / 2, 0), new THREE.Vector2(0, rise)]);
+      const g = new THREE.ExtrudeGeometry(sh, { depth: proud, bevelEnabled: false });
+      g.rotateY(ry); const c = at(s, y, 0); g.translate(c.x, c.y, c.z);
+      this.add('trim', toIndexed(g));
+    };
+    const balcony = id === 'stone' ? new Set([1, floors - 1]) : new Set();
+    // Art Deco: full-height pilasters at the bay edges
+    if (id === 'deco') for (let b = 0; b <= bays; b++) blk('trim', 0.42, floors * fh, 0.16, Math.min(w - 0.21, Math.max(0.21, b * bw)), gh + (floors * fh) / 2, 0.08);
+    for (let f = 0; f < floors; f++) {
+      const fy = gh + f * fh;
+      if (id === 'glass') blk('handrail', w, 0.1, 0.2, w / 2, fy + st.wins[0][2] * fh, 0.1); // ledge under each band of glass
+      for (let b = 0; b < bays; b++) for (let wi = 0; wi < st.wins.length; wi++) {
+        const [x0, x1, y0, y1] = st.wins[wi];
+        const s0 = (b + x0) * bw, s1 = (b + x1) * bw, ww = s1 - s0, sc = (s0 + s1) / 2;
+        const yb = fy + y0 * fh, yt = fy + y1 * fh, wh = yt - yb, on = lit.has(`${f}:${b}:${wi}`);
+        if (id === 'glass') { for (const t of [0, 1 / 3, 2 / 3, 1]) blk('handrail', 0.07, wh, 0.24, s0 + t * ww, yb + wh / 2, 0.12); continue; }
+        if (id === 'deco') {
+          const pw = ww / 3;
+          for (let p = 0; p < 3; p++) pane(s0 + p * pw, yb, pw, wh, pick());
+          for (let p = 0; p <= 3; p++) blk('handrail', 0.08, wh, 0.1, s0 + p * pw, yb + wh / 2, 0.06);
+          blk('handrail', ww, 0.07, 0.08, sc, yb + wh * 0.72, 0.05); // transom
+          blk('trim', ww + 0.3, 0.12, 0.26, sc, yb - 0.06, 0.13); // sill
+          blk('trim', ww + 0.1, 0.45, 0.05, sc, yb - 0.38, 0.025); // spandrel panel
+          continue;
+        }
+        pane(s0, yb, ww, wh, on ? 3 : pick());
+        // a lit room shows the window's frame against the glow
+        if (on) { blk('trim', 0.06, wh, 0.05, sc, yb + wh / 2, 0.05); blk('trim', ww, 0.06, 0.05, sc, yb + wh * 0.72, 0.05); }
+        if (id === 'brick') {
+          // white stone surrounds in the brick: jambs, a deep lintel, a sill
+          for (const e of [-1, 1]) blk('trim', 0.14, wh + 0.12, 0.14, sc + e * (ww / 2 + 0.07), yb + wh / 2, 0.07);
+          blk('trim', ww + 0.42, 0.26, 0.18, sc, yt + 0.13, 0.09);
+          blk('trim', ww + 0.36, 0.09, 0.26, sc, yb - 0.03, 0.13);
+        } else if (id === 'render') {
+          // a thin surround, a sill, and slatted wooden shutters: folded back, or one closed
+          for (const e of [-1, 1]) blk('trim', 0.09, wh + 0.09, 0.08, sc + e * (ww / 2 + 0.045), yb + wh / 2, 0.04);
+          blk('trim', ww + 0.18, 0.09, 0.08, sc, yt + 0.045, 0.04);
+          blk('trim', ww + 0.3, 0.08, 0.22, sc, yb - 0.03, 0.11);
+          const sk = `dshut:${Math.floor(rng() * 3)}`, pw = ww / 2, sy = yb + wh / 2;
+          if (rng() < 0.3) blk(sk, pw, wh, 0.05, s0 + pw / 2, sy, 0.1);
+          else blk(sk, pw, wh, 0.05, s0 - 0.1 - pw / 2, sy, 0.035);
+          blk(sk, pw, wh, 0.05, s1 + 0.1 + pw / 2, sy, 0.035);
+          if (rng() < 0.45) { this.w.quad('railing', at(s0 - 0.05, yb + 0.02, 0.14), d, UP, ww + 0.1, 0.8, (ww + 0.1) / 3, 1); blk('handrail', ww + 0.14, 0.04, 0.05, sc, yb + 0.82, 0.14); }
+        } else if (id === 'stone') {
+          // Haussmann: jambs, moulded head, a pediment over the main floor, keystones,
+          // and a balconnette where there is no continuous balcony
+          for (const e of [-1, 1]) blk('trim', 0.16, wh + 0.1, 0.18, sc + e * (ww / 2 + 0.08), yb + wh / 2, 0.09);
+          blk('trim', ww + 0.44, 0.16, 0.24, sc, yt + 0.1, 0.12);
+          if (f === 1) pediment(sc, yt + 0.18, ww + 0.6, 0.38, 0.22);
+          else blk('trim', 0.26, 0.24, 0.2, sc, yt + 0.02, 0.12);
+          if (!balcony.has(f)) {
+            blk('trim', ww + 0.36, 0.09, 0.3, sc, yb - 0.02, 0.15);
+            this.w.quad('railing', at(s0 - 0.12, yb + 0.02, 0.32), d, UP, ww + 0.24, 0.62, 0.45, 1);
+            blk('handrail', ww + 0.3, 0.04, 0.06, sc, yb + 0.64, 0.32);
+          }
+        }
+      }
+    }
+    // a window in the front of each dormer of a mansard
+    if (roof === 'mansard') for (let b = 0; b < bays; b++) pane(b * bw + bw / 2 - 0.35, H + 0.75, 0.7, 0.95, rng() < 0.2 ? 3 : 0, -0.24);
   }
 
   // A run of buildings along one side of a block. (ax, az) -> (bx, bz) along the street,
@@ -528,7 +626,7 @@ class Builder {
   rotunda(x, z, r, H) {
     const g = new THREE.CylinderGeometry(r, r, H - 4.5, 24, 1, true);
     const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (Math.PI * 2 * r) / 24, uv.getY(i) * (H - 4.5) / (4 * 3.2));
-    g.translate(x, 4.5 + (H - 4.5) / 2, z); this.add(`dfac:${S.stone}`, g);
+    g.translate(x, 4.5 + (H - 4.5) / 2, z); this.add('drot', g);
     this.cyl('stone', r, r, 4.5, x, 2.25, z, 24);
     for (let k = 0; k < 6; k++) { const a = Math.PI / 2 + (k / 6) * Math.PI; this.box('dlit:1', 2.2, 2.6, 0.05, x + Math.sin(a) * (r + 0.03), 1.9, z + Math.cos(a) * (r + 0.03), a); }
     this.cyl('stone', r + 0.4, r + 0.4, 0.5, x, H + 0.25, z, 24);

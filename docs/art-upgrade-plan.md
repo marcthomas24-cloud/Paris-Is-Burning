@@ -69,10 +69,34 @@ work on phones.
   rendering only, and its objects are made on the art stream.
 - Before and after: `docs/art-upgrade-slice3.jpg`.
 
+## Slice 4: Level 3 district façades (done)
+
+- The district's five façade styles now have their windows in relief, like the boulevard's.
+  The wall textures are painted plain (with brick and stone course normal maps), and each
+  window is geometry:
+  - brick: atlas windows in white stone surrounds, with deep lintels and sills;
+  - render: thin surrounds and slatted wooden shutters, folded back or one closed, and
+    Juliet railings on about half the windows;
+  - stone: Haussmann jambs and heads, pediments over the main floor, keystones, and
+    balconnettes where there is no continuous balcony;
+  - Art Deco: three-pane windows with metal mullions between full-height pilasters, and
+    spandrel panels;
+  - glass curtain wall: keeps its painted glass and gains aluminium fins and ledges.
+- Mansard dormers get windows. The rotunda keeps its painted windows (its own material).
+- Lit rooms still use the district's glowing panes (same draws from the layout stream). The
+  relief puts the window frame in front of the glow.
+- Cost: the district's meshes go from 115k to 278k triangles (the whole scene is several
+  million) and seven more merged meshes. No measurable change in frame time in the test
+  browser.
+- Seeded runs: Level 3 gives the same crowd fingerprint and random state after 12 s as
+  before, and so do Levels 5 and 6. Everything new is built in `artQuietly()`, and the new
+  batches (`drot`, `dshut:*`) are merged off the main stream.
+- Before and after: `docs/art-upgrade-slice4.jpg`.
+
 ## Next slices (proposed order)
 
-1. **Level 3 district façades** (`district.js`) get the same relief treatment. Their windows
-   are still painted.
+1. **Dirty streets.** Broken glass, litter, grime and stains on the roads and pavements of
+   every level (requested).
 2. **Street dressing.** Proper Paris street lamps, Wallace fountains, kiosks, bollards, gutters
    with kerb height, and decals (wet patches, soot, graffiti, posters).
 3. **Vehicles.** Rounded car bodies with wheel arches and glass. Optionally CC0 glTF models,

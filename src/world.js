@@ -36,7 +36,7 @@ export function artQuietly(fn) {
   Math.random = ART;
   try { return fn(); } finally { Math.random = r; }
 }
-const QUIET_BATCHES = new Set(['window', 'trim', 'handrail']); // see _flush
+export const QUIET_BATCHES = new Set(['window', 'trim', 'handrail']); // see _flush
 export function quietly(fn) {
   const r = Math.random;
   Math.random = QUIET;
@@ -1380,7 +1380,7 @@ function scaleUV(g, su, sv) {
   for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv);
 }
 
-function toIndexed(g) {
+export function toIndexed(g) {
   if (g.index) return g;
   const n = g.attributes.position.count;
   const idx = []; for (let i = 0; i < n; i++) idx.push(i);
