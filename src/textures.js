@@ -565,3 +565,62 @@ export function zincTexture() {
   for (let i = 0; i < 30; i++) { ctx.fillStyle = `rgba(200,205,200,${0.03 + rnd() * 0.05})`; ctx.fillRect(rnd() * 256, rnd() * 256, 3 + rnd() * 6, 40 + rnd() * 120); }
   return { map: tex(c), height: hc };
 }
+
+// Plane-tree bark (platane): grey-olive with the flaking cream and khaki patches. u runs round
+// the trunk, v up it.
+export function planeBarkTexture() {
+  const rnd = mulberry(303);
+  const W = 128, H = 256;
+  const [c, ctx] = canvas(W, H);
+  ctx.fillStyle = '#7a776a'; ctx.fillRect(0, 0, W, H);
+  const cols = ['#b9b08e', '#a39a74', '#8c8a70', '#d2c9a8', '#6a6a58', '#9a9c84'];
+  for (let i = 0; i < 70; i++) {
+    const x = rnd() * W, y = rnd() * H, rx = 6 + rnd() * 18, ry = 8 + rnd() * 26;
+    ctx.fillStyle = cols[Math.floor(rnd() * cols.length)];
+    for (const dx of [-W, 0, W]) { ctx.beginPath(); ctx.ellipse(x + dx, y, rx, ry, rnd() * 0.6 - 0.3, 0, 7); ctx.fill(); }
+  }
+  noise(ctx, W, H, 2500, rnd, 0.12);
+  return tex(c);
+}
+
+// Plane-tree foliage for the leaf cards: a 2 x 2 atlas of loose clusters of lobed leaves on
+// transparency (alphaTest), each quadrant a different clump. Leaves deeper in a clump are
+// darker, as they are shaded by the ones in front.
+export function leafAtlasTexture() {
+  const rnd = mulberry(404);
+  const S = 512, Q = S / 2;
+  const [c, ctx] = canvas(S, S);
+  ctx.clearRect(0, 0, S, S);
+  const leaf = (x, y, s, a, col) => {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(a); ctx.fillStyle = col;
+    ctx.beginPath();
+    // five pointed lobes (a palmate plane leaf), drawn as a star with curved flanks
+    for (let i = 0; i <= 10; i++) {
+      const ang = -Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? s * 0.45 : s * (i === 0 || i === 10 ? 1 : i === 4 || i === 6 ? 0.75 : 0.9);
+      const px = Math.cos(ang) * r, py = Math.sin(ang) * r * 0.9 + s * 0.15;
+      if (i === 0) ctx.moveTo(px, py); else ctx.quadraticCurveTo(Math.cos(ang - 0.3) * r * 0.8, Math.sin(ang - 0.3) * r * 0.75 + s * 0.15, px, py);
+    }
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(30,40,15,0.35)'; ctx.lineWidth = 1; // the stalk and midrib
+    ctx.beginPath(); ctx.moveTo(0, s * 0.7); ctx.lineTo(0, -s * 0.7); ctx.stroke();
+    ctx.restore();
+  };
+  for (let qy = 0; qy < 2; qy++) for (let qx = 0; qx < 2; qx++) {
+    const cx = qx * Q + Q / 2, cy = qy * Q + Q / 2;
+    // twigs first, under the leaves
+    ctx.strokeStyle = '#4a4232'; ctx.lineWidth = 2;
+    for (let i = 0; i < 6; i++) { const a = rnd() * 6.28; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * Q * 0.38, cy + Math.sin(a) * Q * 0.38); ctx.stroke(); }
+    const n = 150;
+    for (let i = 0; i < n; i++) {
+      const depth = i / n; // back to front: later leaves are nearer and lighter
+      const a = rnd() * 6.28, r = Math.sqrt(rnd()) * Q * 0.42;
+      const g = 70 + depth * 70 + rnd() * 25, red = g * (0.55 + rnd() * 0.15), blue = g * 0.35;
+      const yellow = rnd() < 0.06; // a few leaves already turning
+      const col = yellow ? `rgb(${Math.round(g * 1.25)},${Math.round(g * 1.05)},${Math.round(blue * 0.8)})` : `rgb(${Math.round(red)},${Math.round(g)},${Math.round(blue)})`;
+      leaf(cx + Math.cos(a) * r, cy + Math.sin(a) * r, 9 + rnd() * 9, rnd() * 6.28, col);
+    }
+  }
+  const t = tex(c, { repeat: false });
+  t.premultiplyAlpha = false;
+  return t;
+}

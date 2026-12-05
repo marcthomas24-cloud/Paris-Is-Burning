@@ -26,22 +26,39 @@ work on phones.
   takes its blink timers from it).
 - Before and after: `docs/art-upgrade-slice1.jpg`.
 
+## Slice 2: plane trees (done)
+
+- The sphere clusters are now plane trees: a trunk with mottled plane-tree bark forking into
+  limbs and boughs, and four crowns of alpha-cut leaf cards from a leaf-cluster atlas.
+- Each crown's normals point outwards from the crown, not off the cards. The crown shades as
+  one soft mass, both faces of a card included (the foliage shader turns off three.js's
+  back-face flip).
+- The leaves flutter in the wind (vertex shader, two frequencies, phase by position) and cast
+  dappled shadows.
+- One builder, `World.planeTree`, serves every level: the boulevard and Level 3 (`World._tree`),
+  the canal (`quays.js`) and the square (`republique.js`). Each `_tree` keeps exactly the old
+  draws from its layout stream (the old crowns' sizes and centres now place the new crowns).
+  Each crown is one geometry, like the sphere it replaces, and the limbs are built on the art
+  stream. Seeded runs are unchanged: the Level 1 bot run gives the same result, and Levels 2,
+  3, 5 and 6 match for 12 s.
+- Cost: about 20k triangles for all the boulevard's trees, about what the spheres used. No
+  measurable frame-time change with the trees shown or hidden.
+- Before and after: `docs/art-upgrade-slice2.jpg`.
+
 ## Next slices (proposed order)
 
-1. **Trees.** Replace the sphere clusters with plane trees: a branching trunk and alpha-cut
-   leaf cards, swaying in the wind. They're the most "blocky" thing left on screen.
-2. **Level 3 district façades** (`district.js`) get the same relief treatment. Their windows
+1. **Level 3 district façades** (`district.js`) get the same relief treatment. Their windows
    are still painted.
-3. **Lighting and post.** Ambient occlusion (GTAO at half resolution, desktop only, part of
+2. **Lighting and post.** Ambient occlusion (GTAO at half resolution, desktop only, part of
    the dynamic-resolution budget); the scene environment map applied to all materials;
    SMAA in place of the 2× MSAA.
-4. **Street dressing.** Proper Paris street lamps, Wallace fountains, kiosks, bollards, gutters
+3. **Street dressing.** Proper Paris street lamps, Wallace fountains, kiosks, bollards, gutters
    with kerb height, and decals (wet patches, soot, graffiti, posters).
-5. **Vehicles.** Rounded car bodies with wheel arches and glass. Optionally CC0 glTF models,
+4. **Vehicles.** Rounded car bodies with wheel arches and glass. Optionally CC0 glTF models,
    each logged in `release-readiness.md`.
-6. **Characters.** Better materials and wrinkle normals on the riot gear. The crowd impostors
+5. **Characters.** Better materials and wrinkle normals on the riot gear. The crowd impostors
    at distance.
-7. **Effects.** Fire and smoke from flipbook textures with soft particles, embers, and heat
+6. **Effects.** Fire and smoke from flipbook textures with soft particles, embers, and heat
    haze.
 
 ## Asset sourcing

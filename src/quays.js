@@ -347,18 +347,16 @@ class Builder {
   }
 
   _tree(x, z) {
-    const h = this.R(5.2, 6.4);
-    this.cyl('bark', 0.18, 0.28, h, x, h / 2 + 0.14, z, 7);
+    // the old sphere tree's draws, in order (its layout stream is unchanged): a plane tree's crowns
+    const h = this.R(5.2, 6.4), hf = h * 0.6;
+    this.cyl('bark', 0.19, 0.28, hf, x, hf / 2 + 0.14, z, 9);
     this.box('darkMetal', 1.5, 0.03, 1.5, x, 0.155, z);
+    const crowns = [];
     for (let k = 0; k < 4; k++) {
-      const g = new THREE.IcosahedronGeometry(this.R(1.7, 2.5), 1);
-      g.scale(1, 0.75, 1);
-      g.translate(x + this.R(-1.3, 1.3), h + this.R(0.4, 2.0), z + this.R(-1.3, 1.3));
-      const n = g.attributes.position.count;
-      g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
-      if (!g.index) g.setIndex([...Array(n).keys()]);
-      this.w.add(this.rng() < 0.5 ? 'leaves' : 'leaves2', g);
+      const r = this.R(1.7, 2.5), cx = x + this.R(-1.3, 1.3), cy = h + this.R(0.4, 2.0), cz = z + this.R(-1.3, 1.3);
+      crowns.push({ r, x: cx, y: cy, z: cz, key: this.rng() < 0.5 ? 'leaves' : 'leaves2' });
     }
+    this.w.planeTree(x, z, 0.14, hf, crowns, 0.19);
     this.collider(x - 0.3, z - 0.3, x + 0.3, z + 0.3, h, 'prop');
   }
 

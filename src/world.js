@@ -172,6 +172,16 @@ export class World {
 
     // Waving cloth shader shared by all flags/banners.
     this.clothUniforms = { uTime: { value: 0 } };
+    // plane trees: mottled bark, leaf cards cut out of an atlas, swaying (patchFoliage)
+    artQuietly(() => {
+      m.bark.map = T.planeBarkTexture(); m.bark.color.set(0xffffff);
+      const leaf = T.leafAtlasTexture();
+      for (const [k, tint] of [['leaves', 0xffffff], ['leaves2', 0xe2e8c4]]) {
+        Object.assign(m[k], { map: leaf, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.85 });
+        m[k].color.set(tint);
+        patchFoliage(m[k], this.clothUniforms.uTime);
+      }
+    });
     this.makeCloth = (map, amp = 0.12) => {
       const mat = new THREE.MeshStandardMaterial({ map, side: THREE.DoubleSide, roughness: 0.9 });
       mat.onBeforeCompile = (sh) => {
@@ -811,18 +821,53 @@ export class World {
   }
 
   _tree(x, z) {
-    const h = R(4.5, 5.5);
-    this.cyl('bark', 0.16, 0.24, h, x, h / 2, z, 7);
+    // the same draws from the boulevard's stream as the old sphere trees, so the layout after
+    // them is unchanged; they now place a plane tree's four leaf crowns
+    const h = R(4.5, 5.5), hf = h * 0.6;
+    this.cyl('bark', 0.17, 0.24, hf, x, hf / 2, z, 9);
     // grille
     this.box('darkMetal', 1.6, 0.03, 1.6, x, 0.155, z);
+    const crowns = [];
     for (let k = 0; k < 4; k++) {
-      const g = new THREE.IcosahedronGeometry(R(1.6, 2.3), 1);
-      g.scale(1, 0.75, 1);
-      g.translate(x + R(-1.2, 1.2), h + R(0.3, 1.8), z + R(-1.2, 1.2));
-      g.deleteAttribute('uv'); const uvs = new Float32Array(g.attributes.position.count * 2); g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-      this.add(rnd() < 0.5 ? 'leaves' : 'leaves2', g.index ? g : toIndexed(g));
+      const r = R(1.6, 2.3), cx = x + R(-1.2, 1.2), cy = h + R(0.3, 1.8), cz = z + R(-1.2, 1.2);
+      crowns.push({ r, x: cx, y: cy, z: cz, key: rnd() < 0.5 ? 'leaves' : 'leaves2' });
     }
+    this.planeTree(x, z, 0, hf, crowns, 0.17);
     this.addCollider(x - 0.3, z - 0.3, x + 0.3, z + 0.3, h);
+  }
+
+  // A plane tree above a trunk the caller has built (y0 to y0 + hf, top radius rTop): limbs
+  // from the fork out to each crown, then the crowns of leaf cards. Each crown is exactly one
+  // geometry made on the caller's random stream, as the sphere it replaces was (three.js draws
+  // a uuid per geometry); the limbs are made on the art stream. Shapes come from a generator
+  // seeded by the tree's position, never Math.random.
+  planeTree(x, z, y0, hf, crowns, rTop) {
+    const rng = T.mulberry(Math.round(x * 131.7 + z * 57.3) | 0);
+    const fork = y0 + hf;
+    artQuietly(() => {
+      const V = (a, b, c) => new THREE.Vector3(a, b, c);
+      for (const c of crowns) {
+        const base = V(x + (c.x - x) * 0.08, fork - 0.2 - rng() * 0.3, z + (c.z - z) * 0.08);
+        const tip = V(c.x, c.y - c.r * 0.35, c.z);
+        const mid = base.clone().lerp(tip, 0.5); mid.y += 0.3; mid.x += (rng() - 0.5) * 0.5; mid.z += (rng() - 0.5) * 0.5;
+        this._limb(base, mid, rTop * 0.75, rTop * 0.5);
+        this._limb(mid, tip, rTop * 0.5, 0.05);
+        for (let k = 0; k < 2; k++) { // smaller boughs off the limb, into the leaves
+          const t = V(c.x + (rng() - 0.5) * c.r, c.y + (rng() - 0.3) * c.r * 0.5, c.z + (rng() - 0.5) * c.r);
+          this._limb(mid.clone().lerp(tip, 0.3 + rng() * 0.4), t, 0.06, 0.025);
+        }
+      }
+    });
+    for (const c of crowns) this.add(c.key, treeCrown(c, rng));
+  }
+
+  // a tapered branch from a (radius ra) to b (radius rb), on the bark batch
+  _limb(a, b, ra, rb) {
+    const d = b.clone().sub(a), len = d.length();
+    const g = new THREE.CylinderGeometry(rb, ra, len, 6, 1, true);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()));
+    g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
+    this.add('bark', g);
   }
 
   _lamp(x, z, side) {
@@ -1320,4 +1365,53 @@ function toIndexed(g) {
   const idx = []; for (let i = 0; i < n; i++) idx.push(i);
   g.setIndex(idx);
   return g;
+}
+
+// One crown of a plane tree: leaf cards scattered through a flattened sphere, biased towards
+// its surface, each showing one clump of the leaf atlas. Their normals point out of the crown,
+// not off the cards, so the crown shades as one soft rounded mass (lit on top, darker under).
+// A single BufferGeometry (see World.planeTree); rng only, no Math.random.
+function treeCrown(c, rng) {
+  const n = Math.round(10 + c.r * 5);
+  const pos = [], nor = [], uv = [], idx = [];
+  const q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3();
+  for (let i = 0; i < n; i++) {
+    const u = rng() * 2 - 1, th = rng() * 6.2832, rr = Math.cbrt(0.2 + 0.8 * rng()) * c.r * 0.85, sx = Math.sqrt(1 - u * u);
+    const px = c.x + sx * Math.cos(th) * rr, py = c.y + u * rr * 0.75, pz = c.z + sx * Math.sin(th) * rr;
+    const size = c.r * (0.75 + rng() * 0.35);
+    q.setFromEuler(e.set(rng() * 6.28, rng() * 6.28, rng() * 6.28));
+    const qu = rng() < 0.5 ? 0 : 0.5, qv = rng() < 0.5 ? 0 : 0.5, b = pos.length / 3;
+    for (const [a, bb] of [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]]) {
+      v.set(a * size, bb * size, 0).applyQuaternion(q);
+      pos.push(px + v.x, py + v.y, pz + v.z);
+      const nx = px + v.x - c.x, ny = (py + v.y - c.y) / 0.75 + c.r * 0.35, nz = pz + v.z - c.z, l = Math.hypot(nx, ny, nz) || 1;
+      nor.push(nx / l, ny / l, nz / l);
+      uv.push(qu + (a + 0.5) * 0.5, qv + (bb + 0.5) * 0.5);
+    }
+    idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  return g;
+}
+
+// Foliage shader: leaves flutter in the wind (two frequencies, phase by position), and both
+// faces of a card keep the crown's outward normal (three.js would flip it on the back face).
+function patchFoliage(mat, uTime) {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uTime = uTime;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        float ph = transformed.x * 0.35 + transformed.z * 0.27;
+        float sw = sin(uTime * 1.3 + ph) * 0.07 + sin(uTime * 3.9 + ph * 3.1 + transformed.y * 1.7) * 0.03;
+        transformed.x += sw; transformed.z += sw * 0.6;
+        transformed.y += sin(uTime * 2.3 + ph * 2.0) * 0.02;`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>',
+      THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'));
+  };
+  mat.customProgramCacheKey = () => 'foliage';
 }
