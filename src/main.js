@@ -1,7 +1,7 @@
 // Paris Burning — bootstrap, game loop and state machine.
 import { SEED, isolateRender } from './seed.js'; // first: seeds Math.random when ?seed=N is given
 import * as THREE from 'three';
-import { World, quietly } from './world.js';
+import { World, quietly, artQuietly } from './world.js';
 import { Effects } from './effects.js';
 import { VehicleFires } from './burn.js';
 import { Audio, BOULEVARD_SIREN_LANES } from './audio.js';
@@ -22,13 +22,14 @@ import { CampaignUI, CAMPAIGN, mission, nextMission, completedCount, summarize, 
 const $ = (id) => document.getElementById(id);
 // controls during a cinematic: nothing pressed
 const PREFS_KEY = 'parisBurning.gameplay.v1';
-const PREF_DEFAULTS = { sens: 1, invertY: false, brutality: false, lockOn: true, assisted: false, devMode: false };
+const PREF_DEFAULTS = { sens: 1, invertY: false, brutality: false, lockOn: true, assisted: false, devMode: false, ao: true };
 const NO_AIDS = { lockOn: false, assisted: false };
 const wrapAngle = (a) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
 function loadPrefs() {
   try { return { ...PREF_DEFAULTS, ...JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') }; } catch (e) { return { ...PREF_DEFAULTS }; }
 }
 
+const ENV_INTENSITY = 0.45; // sky light on top of the hemisphere light (scene.environment)
 const NULL_INPUT = { down: () => false, pressed: () => false, mouse: () => false, axis: { x: 0, y: 0 } };
 
 class Game {
@@ -116,7 +117,8 @@ class Game {
     this.devStage = q.has('dev') && q.has('stage') ? (Number.isNaN(+q.get('stage')) ? q.get('stage') : +q.get('stage')) : null;
     this.campaign = new CampaignUI(this);
     this._syncLevelMenu();
-    this.post = new Post(this.renderer, this.scene, this.camera);
+    this.post = artQuietly(() => new Post(this.renderer, this.scene, this.camera)); // (its render targets draw uuids)
+    this._syncAO();
     this.audio._randomCrowdPos = () => this.crowd.randomCrowdPos();
     this.cameraRig.reset(this.player);
     this.firstPlay = true;
@@ -194,6 +196,7 @@ class Game {
       $('opt-invert').checked = p.invertY; $('opt-brutality').checked = p.brutality;
       $('opt-lockon').checked = p.lockOn; $('opt-assisted').checked = p.assisted;
       $('opt-devmode').checked = p.devMode; $('dev-starts').classList.toggle('hidden', !p.devMode);
+      $('opt-ao').checked = p.ao; this._syncAO();
       this.cameraRig.sens = p.sens; this.cameraRig.invertY = p.invertY;
     };
     const savePrefs = this._savePrefs = () => { try { localStorage.setItem(PREFS_KEY, JSON.stringify(this.prefs)); } catch (e) { /* storage blocked */ } syncPrefs(); };
@@ -203,6 +206,7 @@ class Game {
     $('opt-lockon').addEventListener('change', (e) => { this.prefs.lockOn = e.target.checked; savePrefs(); });
     $('opt-assisted').addEventListener('change', (e) => { this.prefs.assisted = e.target.checked; savePrefs(); });
     $('opt-devmode').addEventListener('change', (e) => { this.prefs.devMode = e.target.checked; savePrefs(); });
+    $('opt-ao').addEventListener('change', (e) => { this.prefs.ao = e.target.checked; this.aoAutoOff = false; savePrefs(); }); // switching it on again overrides the automatic cut
     syncPrefs();
   }
 
@@ -315,6 +319,7 @@ class Game {
     this.world.setSky(L.sky);
     this.world.materials.lamp.emissiveIntensity = L.lamp;
     this.world.materials.window.emissiveIntensity = L.windowGlow; // lit rooms behind the windows
+    this._envWant = true; // the sky light follows the sky (made at the next render, at most every 2 s)
     for (const k of ['road', 'roadPlain', 'cobble']) this.world.materials[k].envMapIntensity = L.puddleEnv;
     this.effects.fireLightMul = L.fireLight;
     this.effects.smoke.mat.uniforms.uTint.value.setRGB(...L.smokeTint);
@@ -469,6 +474,10 @@ class Game {
     return b.n;
   }
 
+  // Ambient occlusion: on by default on desktops, off on touch devices; the Options switch
+  // (prefs.ao) decides, and a machine too slow for it loses it before any pixels (_adaptResolution)
+  _syncAO() { if (this.post) this.post.setAO(this.prefs.ao && !this.input.touch && !this.aoAutoOff); }
+
   onPlayerDown() { this.hud.alert('Officer down', 'bad', 3); this.missions.fail('You were incapacitated.'); }
   hitStop(t) { this.hitStopT = t; }
 
@@ -513,7 +522,8 @@ class Game {
     // crowd detail changes which characters animate (and draw random numbers), so it stays
     // fixed while the test harness steps the simulation; pixel ratio only affects rendering
     const c = this.manualStep ? null : this.crowd;
-    if (ms > 21 && pr > 0.85) pr = Math.max(0.85, pr - 0.1);
+    if (ms > 21 && this.post && this.post.ao.enabled) { this.aoAutoOff = true; this._syncAO(); } // first to go: ambient occlusion
+    else if (ms > 21 && pr > 0.85) pr = Math.max(0.85, pr - 0.1);
     else if (ms > 21 && c && c.maxSkinned > 12) c.maxSkinned -= 2; // then trade crowd detail
     else if (ms < 15 && c && c.maxSkinned < 24) c.maxSkinned += 2;
     else if (ms < 13 && pr < this.maxPR) pr = Math.min(this.maxPR, pr + 0.1);
@@ -525,6 +535,11 @@ class Game {
   }
 
   render() {
+    if (this._envWant && performance.now() - (this._envAt || -1e9) > 2000) {
+      this._envWant = false; this._envAt = performance.now();
+      this.scene.environment = this.world.skyEnvironment(this.renderer, this.lighting.hemiGround);
+      this.scene.environmentIntensity = ENV_INTENSITY;
+    }
     isolateRender(() => { // seeded runs: drawing never touches the simulation's random stream
       if (this.post) this.post.render(1 / 60, this.time, this.effects ? Math.min(1, this.effects.smokiness) : 0, this.hud ? this.hud.flash : 0);
       else this.renderer.render(this.scene, this.camera);

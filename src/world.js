@@ -31,7 +31,7 @@ const QUIET = T.mulberry(181);
 // builds share QUIET (Level 6's crowd draws its blink timers there), so adding to it would
 // shift them.
 const ART = T.mulberry(4049);
-function artQuietly(fn) {
+export function artQuietly(fn) {
   const r = Math.random;
   Math.random = ART;
   try { return fn(); } finally { Math.random = r; }
@@ -177,7 +177,7 @@ export class World {
       m.bark.map = T.planeBarkTexture(); m.bark.color.set(0xffffff);
       const leaf = T.leafAtlasTexture();
       for (const [k, tint] of [['leaves', 0xffffff], ['leaves2', 0xe2e8c4]]) {
-        Object.assign(m[k], { map: leaf, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.85 });
+        Object.assign(m[k], { map: leaf, alphaTest: 0.5, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.85 }); // (coverage: soft leaf edges with MSAA)
         m[k].color.set(tint);
         patchFoliage(m[k], this.clothUniforms.uTime);
       }
@@ -423,6 +423,27 @@ export class World {
     sky.renderOrder = -1;
     this.sky = sky;
     this.scene.add(sky);
+  }
+
+  // Image-based light from the current sky (scene.environment): metal, paint, helmets and
+  // wet stone pick up the sky's colour and glow. The sky's own material on a small sphere over
+  // a dark ground, prefiltered (PMREM). Made on the art stream; rendering only.
+  skyEnvironment(renderer, ground) {
+    return artQuietly(() => {
+      if (!this._envScene) {
+        const s = new THREE.Scene();
+        s.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), this.sky.material));
+        this._envGround = new THREE.MeshBasicMaterial({ color: 0x2a2724 });
+        const g = new THREE.Mesh(new THREE.CircleGeometry(9.5, 24), this._envGround);
+        g.rotation.x = -Math.PI / 2; g.position.y = -1.5; s.add(g);
+        this._envScene = s; this._pmrem = new THREE.PMREMGenerator(renderer);
+      }
+      this._envGround.color.set(ground).multiplyScalar(0.5);
+      const rt = this._pmrem.fromScene(this._envScene, 0.04, 0.1, 50);
+      if (this._envRT) this._envRT.dispose();
+      this._envRT = rt;
+      return rt.texture;
+    });
   }
 
   setSky(s) {

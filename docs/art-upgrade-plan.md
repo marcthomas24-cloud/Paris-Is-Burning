@@ -45,20 +45,41 @@ work on phones.
   measurable frame-time change with the trees shown or hidden.
 - Before and after: `docs/art-upgrade-slice2.jpg`.
 
+## Slice 3: lighting (done)
+
+- **Ambient occlusion** (`post.js`, GTAO): soft contact shading under cars and vans, where
+  walls meet the street, in window reveals and between people. It's worked out at half
+  resolution, denoised, and blended into the HDR image before bloom.
+  - The depth and normal pass leaves out transparent, alpha-cut and shader materials
+    (leaves, railings, glass, smoke, sky), which would otherwise print as solid squares.
+  - The list of objects to hide is cached and rebuilt about once a second, without walking
+    into skeletons. three.js's default walks all ~37,000 objects twice a frame, which alone
+    cost 34 ms.
+  - On by default on desktops, off on touch devices. There's a switch in Options
+    ("Ambient occlusion"). A machine that drops below about 48 fps loses AO before anything
+    else (`_adaptResolution`). Switching it back on in Options overrides that.
+  - Cost in the test browser: about +26 ms on a 49 ms frame, almost all of it the extra
+    depth and normal render of the scene. The AO shader itself is negligible.
+- **Sky light** (`World.skyEnvironment`): `scene.environment` is prefiltered from the current
+  sky over a dark ground. Paint, metal, helmets and stone pick up the level's sky colour.
+  It's remade when the lighting preset changes, at most every 2 s (Level 6's dawn).
+  Intensity is `ENV_INTENSITY` in `main.js`.
+- Leaf cards use alpha-to-coverage with the existing MSAA, for soft leaf edges.
+- Seeded runs are unchanged (Level 1 bot run; Levels 2, 3, 5 and 6). Everything here is
+  rendering only, and its objects are made on the art stream.
+- Before and after: `docs/art-upgrade-slice3.jpg`.
+
 ## Next slices (proposed order)
 
 1. **Level 3 district façades** (`district.js`) get the same relief treatment. Their windows
    are still painted.
-2. **Lighting and post.** Ambient occlusion (GTAO at half resolution, desktop only, part of
-   the dynamic-resolution budget); the scene environment map applied to all materials;
-   SMAA in place of the 2× MSAA.
-3. **Street dressing.** Proper Paris street lamps, Wallace fountains, kiosks, bollards, gutters
+2. **Street dressing.** Proper Paris street lamps, Wallace fountains, kiosks, bollards, gutters
    with kerb height, and decals (wet patches, soot, graffiti, posters).
-4. **Vehicles.** Rounded car bodies with wheel arches and glass. Optionally CC0 glTF models,
+3. **Vehicles.** Rounded car bodies with wheel arches and glass. Optionally CC0 glTF models,
    each logged in `release-readiness.md`.
-5. **Characters.** Better materials and wrinkle normals on the riot gear. The crowd impostors
+4. **Characters.** Better materials and wrinkle normals on the riot gear. The crowd impostors
    at distance.
-6. **Effects.** Fire and smoke from flipbook textures with soft particles, embers, and heat
+5. **Effects.** Fire and smoke from flipbook textures with soft particles, embers, and heat
    haze.
 
 ## Asset sourcing
