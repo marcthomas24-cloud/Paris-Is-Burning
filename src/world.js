@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import * as T from './textures.js';
 import { carParts, carTypeAt, vanParts } from './vehicles.js';
 import { patchVehicleMaterial } from './burn.js';
+import { scatterGrime } from './grime.js';
 
 export const LAYOUT = {
   roadHalf: 9,
@@ -91,6 +92,9 @@ export class World {
     this._buildBarricades();
     this._buildImpostorCrowds();
     this._flush();
+    // glass, litter and stains on the boulevard and its side streets (art stream, grime.js)
+    const L = LAYOUT, B = L.bounds;
+    scatterGrime(this.scene, [[-L.blvdHalf, B.minZ - 8, L.blvdHalf, B.maxZ + 8], ...L.crossStreets.flatMap((s) => [[B.minX, s.z - s.half, -L.blvdHalf, s.z + s.half], [L.blvdHalf, s.z - s.half, B.maxX, s.z + s.half]])], (x, z) => this.groundHeight(x, z), 5101);
   }
 
   // ---------------------------------------------------------------- materials

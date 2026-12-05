@@ -157,7 +157,26 @@ export function asphaltTexture(lanes) {
     }
     ctx.fillRect(10, 0, 4, S); ctx.fillRect(S - 14, 0, 4, S);
   }
+  roadDirt(ctx, S, lanes);
   return tex(c);
+}
+
+// Years of traffic (its own random stream, so the older marks above stay put): oil drips
+// down the middle of each lane, darker tyre tracks, grime along the kerbs, scuffed lines.
+function roadDirt(ctx, S, lanes) {
+  const rnd = mulberry(lanes ? 23 : 24), R = (a, b) => a + (b - a) * rnd();
+  const lane = S / 4;
+  for (let k = 0; k < 4; k++) {
+    const cx = k * lane + lane / 2;
+    // tyre tracks either side of the drip line
+    for (const o of [-0.28, 0.28]) { const g = ctx.createLinearGradient(cx + o * lane - 14, 0, cx + o * lane + 14, 0); g.addColorStop(0, 'rgba(15,15,16,0)'); g.addColorStop(0.5, 'rgba(15,15,16,0.13)'); g.addColorStop(1, 'rgba(15,15,16,0)'); ctx.fillStyle = g; ctx.fillRect(cx + o * lane - 14, 0, 28, S); }
+    for (let i = 0; i < 26; i++) { ctx.fillStyle = `rgba(8,8,10,${R(0.08, 0.25)})`; ctx.beginPath(); ctx.ellipse(cx + R(-10, 10), R(0, S), R(3, 12), R(5, 22), R(-0.3, 0.3), 0, 7); ctx.fill(); }
+  }
+  // grime washed against the kerbs
+  for (const x0 of [0, S - 30]) { const g = ctx.createLinearGradient(x0, 0, x0 + 30, 0); const a = x0 ? 0 : 0.28, b = x0 ? 0.28 : 0; g.addColorStop(0, `rgba(30,26,20,${a})`); g.addColorStop(1, `rgba(30,26,20,${b})`); ctx.fillStyle = g; ctx.fillRect(x0, 0, 30, S); }
+  // dark stains and pale scuffs over the paint
+  for (let i = 0; i < 14; i++) { ctx.fillStyle = `rgba(10,10,10,${R(0.06, 0.16)})`; ctx.beginPath(); ctx.ellipse(R(0, S), R(0, S), R(15, 60), R(8, 30), R(0, 3), 0, 7); ctx.fill(); }
+  for (let i = 0; i < 300; i++) { ctx.fillStyle = `rgba(30,30,30,${R(0.2, 0.5)})`; ctx.fillRect(R(0, S), R(0, S), R(1, 4), R(1, 4)); }
 }
 
 export function pavingTexture() {
@@ -172,6 +191,12 @@ export function pavingTexture() {
   }
   noise(ctx, S, S, 4000, rnd, 0.1);
   for (let i = 0; i < 6; i++) { ctx.fillStyle = 'rgba(30,25,20,0.12)'; ctx.beginPath(); ctx.ellipse(rnd() * S, rnd() * S, 10 + rnd() * 30, 6 + rnd() * 16, rnd() * 3, 0, 7); ctx.fill(); }
+  // dirt in the joints, trodden-in chewing gum and drip stains (a stream of their own)
+  const r2 = mulberry(32), R = (a, b) => a + (b - a) * r2();
+  ctx.fillStyle = 'rgba(35,30,24,0.35)';
+  for (let k = 0; k <= S; k += t) { ctx.fillRect(k - 1.5, 0, 3, S); ctx.fillRect(0, k - 1.5, S, 3); }
+  for (let i = 0; i < 70; i++) { const v = Math.floor(R(45, 95)); ctx.fillStyle = `rgba(${v},${v},${v - 4},${R(0.45, 0.8)})`; ctx.beginPath(); ctx.ellipse(R(0, S), R(0, S), R(1.5, 3.5), R(1.2, 3), R(0, 3), 0, 7); ctx.fill(); }
+  for (let i = 0; i < 5; i++) { ctx.fillStyle = `rgba(25,22,18,${R(0.08, 0.16)})`; ctx.beginPath(); ctx.ellipse(R(0, S), R(0, S), R(8, 26), R(5, 14), R(0, 3), 0, 7); ctx.fill(); }
   return tex(c);
 }
 
@@ -187,6 +212,9 @@ export function cobbleTexture() {
     ctx.beginPath(); ctx.roundRect(x - t / 2 + 1, y + 1, t - 2, t - 2, 4); ctx.fill();
   }
   noise(ctx, S, S, 3000, rnd, 0.1);
+  // grime in the gaps and dark patches (a stream of their own)
+  const r2 = mulberry(42), R = (a, b) => a + (b - a) * r2();
+  for (let i = 0; i < 8; i++) { ctx.fillStyle = `rgba(20,18,15,${R(0.1, 0.22)})`; ctx.beginPath(); ctx.ellipse(R(0, S), R(0, S), R(12, 40), R(8, 24), R(0, 3), 0, 7); ctx.fill(); }
   return tex(c);
 }
 

@@ -16,6 +16,7 @@
 import * as THREE from 'three';
 import { mulberry, streetSignTexture, bannerTexture, normalFromTexture } from './textures.js';
 import { quietly, artQuietly, toIndexed, QUIET_BATCHES } from './world.js';
+import { scatterGrime } from './grime.js';
 
 // the art upgrade's own batches here: merged off the main random stream (see World._flush)
 for (const k of ['drot', 'dshut:0', 'dshut:1', 'dshut:2']) QUIET_BATCHES.add(k);
@@ -543,6 +544,7 @@ class Builder {
     this._dressing();
     // the batches become this district's meshes, in its own group
     w._flush(D.group, ['dlit', 'dpool', 'dsign', 'dshop', 'dglobe', 'dneon']);
+    scatterGrime(D.group, DISTRICT.walkRects, (x, z) => this.gh(x, z), 5303);
     for (const m of D.group.children) if (m.name.startsWith('dpool')) { m.renderOrder = 2; m.receiveShadow = false; }
     for (const m of D.group.children) if (m.name === 'dpool:2' || m.name === 'dpool:3') D.flashers.push(m);
     // anything the shared helpers put straight into the scene (light bars, flags) joins the group

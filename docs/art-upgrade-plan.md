@@ -93,17 +93,38 @@ work on phones.
   batches (`drot`, `dshut:*`) are merged off the main stream.
 - Before and after: `docs/art-upgrade-slice4.jpg`.
 
+## Slice 5: dirty streets (done)
+
+- `src/grime.js` scatters what a night of rioting leaves on the ground over each level's
+  walkable areas: the boulevard and its side streets (Levels 1 and 2), the district (3), the
+  quays (5) and the square (6).
+  - Flat decals from one generated atlas: broken glass (window and bottle), cigarette ends,
+    crumpled paper, flyers and tracts (some with footprints), wrappers, dead leaves, oil, wet
+    patches, scorch marks, spilt drinks, chewing gum, mud, skid marks and ash. Glass, oil and
+    wet cells are glossy, so they catch the sky and the street lights.
+  - Small 3D pieces: glass shards that flash in the light, bottles, cans (some crushed),
+    paper cups, paper balls and broken bricks.
+  - "Aftermath" spots (a smashed window, a burnt bin): glass, bricks, bottles and flyers
+    round one place, sometimes a scorch mark. Litter and leaves drift against the kerbs.
+  - Decals are never laid across a kerb. Nothing collides and nothing affects play.
+- The road, paving and cobble textures are dirtier too: oil drips and tyre tracks in each
+  lane, grime along the kerbs, dirt in the paving joints and trodden-in chewing gum.
+- Cost: three merged meshes per level. On the boulevard: about 9k decal triangles, 19k glass
+  and 35k litter.
+- Seeded runs are unchanged: everything is made on the art stream with a generator of its
+  own, and the texture marks use their own seeds. The Level 1 bot run gives the same score,
+  time, health and crowd positions, and Levels 1, 2, 3, 5 and 6 match for 12 s.
+- Before and after: `docs/art-upgrade-slice5.jpg`.
+
 ## Next slices (proposed order)
 
-1. **Dirty streets.** Broken glass, litter, grime and stains on the roads and pavements of
-   every level (requested).
-2. **Street dressing.** Proper Paris street lamps, Wallace fountains, kiosks, bollards, gutters
+1. **Street dressing.** Proper Paris street lamps, Wallace fountains, kiosks, bollards, gutters
    with kerb height, and decals (wet patches, soot, graffiti, posters).
-3. **Vehicles.** Rounded car bodies with wheel arches and glass. Optionally CC0 glTF models,
+2. **Vehicles.** Rounded car bodies with wheel arches and glass. Optionally CC0 glTF models,
    each logged in `release-readiness.md`.
-4. **Characters.** Better materials and wrinkle normals on the riot gear. The crowd impostors
+3. **Characters.** Better materials and wrinkle normals on the riot gear. The crowd impostors
    at distance.
-5. **Effects.** Fire and smoke from flipbook textures with soft particles, embers, and heat
+4. **Effects.** Fire and smoke from flipbook textures with soft particles, embers, and heat
    haze.
 
 ## Asset sourcing

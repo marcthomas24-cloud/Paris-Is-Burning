@@ -14,6 +14,7 @@
 import * as THREE from 'three';
 import { mulberry } from './textures.js';
 import { quietly } from './world.js';
+import { scatterGrime } from './grime.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const UP = V(0, 1, 0);
@@ -143,6 +144,7 @@ class Builder {
     this._places();
     this._vans();
     w._flush(D.group, ['rLit', 'rSign']);
+    scatterGrime(D.group, REP.walkRects, (x, z) => (D.sidewalks.some((r) => x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1) ? 0.14 : 0), 5606);
     for (const o of [...this.scene.children]) if (!before.has(o)) D.group.add(o);
     D.fires = w.fires.splice(fires0); D.smokes = w.smokes.splice(smokes0); D.lightBars = w.lightBars.splice(bars0);
     this.scene.add(D.group);
