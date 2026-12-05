@@ -27,6 +27,16 @@ const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
 // before the crowd decide which numbers the crowd's generator gets, so anything new built
 // during start-up draws from its own stream here: Levels 1 and 2 replay exactly as before.
 const QUIET = T.mulberry(181);
+// The art upgrade's own objects draw from a stream of their own, apart from QUIET too: later
+// builds share QUIET (Level 6's crowd draws its blink timers there), so adding to it would
+// shift them.
+const ART = T.mulberry(4049);
+function artQuietly(fn) {
+  const r = Math.random;
+  Math.random = ART;
+  try { return fn(); } finally { Math.random = r; }
+}
+const QUIET_BATCHES = new Set(['window', 'trim', 'handrail']); // see _flush
 export function quietly(fn) {
   const r = Math.random;
   Math.random = QUIET;
@@ -87,11 +97,24 @@ export class World {
   _initMaterials() {
     const m = this.materials;
     const std = (o) => new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, ...o });
-    m.facade = [0, 1, 2, 3].map((i) => std({ map: T.facadeTexture(i), roughness: 0.92 }));
+    // Every three.js object draws Math.random for its uuid. These materials replace older ones
+    // one for one (a map and a material each), and everything the art upgrade adds on top is
+    // made inside artQuietly(), so the crowd built after the world draws the same numbers.
+    // walls: dressed stone with relief; the windows are geometry (_building, _facadeRelief)
+    const walls = [0, 1, 2, 3].map((i) => T.facadeWallTexture(i));
+    m.facade = walls.map((t) => std({ map: t.map, roughness: 0.92 }));
+    artQuietly(() => walls.forEach((t, i) => { m.facade[i].normalMap = T.normalFromCanvas(t.height, 3); m.facade[i].normalScale.set(0.9, 0.9); }));
     m.shop = Array.from({ length: T.SHOP_COUNT }, (_, i) => std({ map: T.shopTexture(i), roughness: 0.7 }));
     m.stone = std({ map: T.stoneTexture(), color: 0xe6dccb, side: THREE.DoubleSide });
     m.stoneDark = std({ color: 0x8c8371 });
-    m.roof = std({ map: T.roofTexture(), roughness: 0.6, metalness: 0.3 });
+    const zinc = T.zincTexture();
+    m.roof = std({ map: zinc.map, roughness: 0.5, metalness: 0.45 });
+    artQuietly(() => {
+      m.roof.normalMap = T.normalFromCanvas(zinc.height, 1.5);
+      const win = T.windowAtlasTexture();
+      m.window = std({ map: win.map, emissiveMap: win.emissiveMap, emissive: 0xffffff, emissiveIntensity: 0.6, roughness: 0.22, metalness: 0.35 });
+      m.trim = std({ color: 0xe6dcc8, roughness: 0.85 }); // window surrounds, sills, pediments
+    });
     m.roofTop = std({ color: 0x4a5056, roughness: 0.7, metalness: 0.2 });
     m.chimney = std({ color: 0x9a5b3e });
     m.railing = std({ map: T.railingTexture(), transparent: false, alphaTest: 0.5, side: THREE.DoubleSide, metalness: 0.5, roughness: 0.5 });
@@ -99,11 +122,14 @@ export class World {
     m.roadPlain = std({ map: T.asphaltTexture(false), roughness: 0.95 });
     m.paving = std({ map: T.pavingTexture(), roughness: 0.92 });
     m.cobble = std({ map: T.cobbleTexture(), roughness: 0.9 });
+    // relief read from the colour maps: sunken joints between slabs, setts and asphalt cracks
+    artQuietly(() => { for (const [k, s] of [['paving', 2.5], ['cobble', 4], ['road', 1.2], ['roadPlain', 1.2]]) m[k].normalMap = T.normalFromTexture(m[k].map, s); });
     m.curb = std({ color: 0x9b978d });
     m.white = std({ color: 0xdedbd2, roughness: 0.8 });
     m.black = std({ color: 0x18191b, roughness: 0.6, metalness: 0.4 });
     m.metal = std({ color: 0x8a8f94, roughness: 0.45, metalness: 0.7 });
     m.darkMetal = std({ color: 0x2b2f33, roughness: 0.5, metalness: 0.6 });
+    m.handrail = m.darkMetal; // its own batch, merged quietly (QUIET_BATCHES)
     m.bark = std({ color: 0x6b6152 });
     m.leaves = std({ color: 0x4a5a32, roughness: 1 });
     m.leaves2 = std({ color: 0x5d6b3a, roughness: 1 });
@@ -328,23 +354,29 @@ export class World {
       gate.forEach((g) => g.dispose());
     }
     for (const [key, geos] of this.buckets) {
-      // a batch drawn with a vehicle material needs `vid` on every vertex (0: not a vehicle)
-      if (this.mat(key).userData.vburn || geos.some((g) => g.attributes.vid)) {
-        for (const g of geos) if (!g.attributes.vid) g.setAttribute('vid', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count), 1));
-      }
-      const merged = mergeGeometries(geos, false);
-      if (!merged) { console.warn('merge failed', key); continue; }
-      merged.computeBoundingSphere();
-      const mesh = new THREE.Mesh(merged, this.mat(key));
-      const flat = ['road', 'roadPlain', 'paving', 'cobble', 'ground', 'paper', 'soot'];
-      mesh.castShadow = !flat.includes(key) && !noShadow.includes(key.split(':')[0]) && !key.startsWith('shop') && !key.startsWith('facade');
-      mesh.receiveShadow = true;
-      mesh.matrixAutoUpdate = false;
-      mesh.name = key;
-      parent.add(mesh);
-      geos.forEach((g) => g.dispose());
+      // batches only the art upgrade adds are merged off the main random stream (artQuietly)
+      if (QUIET_BATCHES.has(key)) { artQuietly(() => this._flushBatch(parent, noShadow, key, geos)); continue; }
+      this._flushBatch(parent, noShadow, key, geos);
     }
     this.buckets.clear();
+  }
+
+  _flushBatch(parent, noShadow, key, geos) {
+    // a batch drawn with a vehicle material needs `vid` on every vertex (0: not a vehicle)
+    if (this.mat(key).userData.vburn || geos.some((g) => g.attributes.vid)) {
+      for (const g of geos) if (!g.attributes.vid) g.setAttribute('vid', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count), 1));
+    }
+    const merged = mergeGeometries(geos, false);
+    if (!merged) { console.warn('merge failed', key); return; }
+    merged.computeBoundingSphere();
+    const mesh = new THREE.Mesh(merged, this.mat(key));
+    const flat = ['road', 'roadPlain', 'paving', 'cobble', 'ground', 'paper', 'soot'];
+    mesh.castShadow = !flat.includes(key) && !noShadow.includes(key.split(':')[0]) && !key.startsWith('shop') && !key.startsWith('facade');
+    mesh.receiveShadow = true;
+    mesh.matrixAutoUpdate = false;
+    mesh.name = key;
+    parent.add(mesh);
+    geos.forEach((g) => g.dispose());
   }
 
   // ---------------------------------------------------------------- sky
@@ -559,8 +591,10 @@ export class World {
     const out = (v, k) => v.clone().addScaledVector(n, k);
     // ground floor shops
     this.quad(`shop:${shop}`, out(p0, 0.02), d, up, w, GH, bays, 1);
-    // upper façade
-    this.quad(`facade:${style}`, out(p0.clone().setY(GH), 0.0), d, up, w, floors * FH, bays, floors / 5);
+    // upper façade: the stone wall (one texture tile per window bay), then its windows in relief
+    const nb = Math.max(1, Math.round(w / 6));
+    this.quad(`facade:${style}`, out(p0.clone().setY(GH), 0.0), d, up, w, floors * FH, nb, floors / 5);
+    artQuietly(() => this._facadeRelief(p0, d, n, inward, w, nb, floors, GH, FH, H, depth));
     // cornices
     const mid = p0.clone().addScaledVector(d, w / 2);
     const ang = Math.atan2(d.x, d.z) + Math.PI / 2;
@@ -591,7 +625,7 @@ export class World {
     // mansard roof (sloped zinc with dormers) + flat top
     const slope = new THREE.Vector3().addScaledVector(up, 3.4).addScaledVector(inward, 2.0);
     const sl = slope.length(); slope.normalize();
-    this.quad('roof', p0.clone().setY(H), d, slope, w, sl, bays, 1);
+    this.quad('roof', p0.clone().setY(H), d, slope, w, sl, w / 6, 1);
     const topW = depth - 2.0;
     const tg = new THREE.BoxGeometry(w, 0.3, topW);
     tg.rotateY(ang);
@@ -613,6 +647,63 @@ export class World {
     if (floors > 1 && r < 0.12) {
       const f = rng();
       this._hangingFlag(out(p0.clone().addScaledVector(d, R(2, w - 2)).setY(GH + FH + 1.0), 0.9), n, f < 0.35 ? 'palFlagStatic' : f < 0.55 ? 'algFlagStatic' : f < 0.85 ? 'frFlagStatic' : 'uniFlagStatic');
+    }
+  }
+
+  // The façade's depth: framed French windows, sills, pediments over the second floor,
+  // wrought-iron balconnettes, string courses, ground-floor piers and dormers in the mansard.
+  // Built inside artQuietly() by the caller, and it draws on its own random stream (seeded by
+  // the building's position), so the boulevard's layout and seeded runs are unchanged.
+  _facadeRelief(p0, d, n, inward, w, nb, floors, GH, FH, H, depth) {
+    const rng = T.mulberry(Math.round(p0.x * 73.1 + p0.z * 19.7 + w * 7) | 0);
+    const up = new THREE.Vector3(0, 1, 0);
+    const ry = Math.atan2(-d.z, d.x); // local x along d, y up, z along n (= d x up)
+    const at = (s, y, k) => p0.clone().addScaledVector(d, s).setY(y).addScaledVector(n, k);
+    const blk = (key, sx, sy, sz, s, y, k) => { const c = at(s, y, k); this.box(key, sx, sy, sz, c.x, c.y, c.z, ry); };
+    const nw = nb * 2, sp = w / nw, ww = 1.1;
+    // a pediment: a low triangular prism, apex up, standing proud of the wall
+    const pediment = (s, y, span, rise, proud) => {
+      const sh = new THREE.Shape([new THREE.Vector2(-span / 2, 0), new THREE.Vector2(span / 2, 0), new THREE.Vector2(0, rise)]);
+      const g = new THREE.ExtrudeGeometry(sh, { depth: proud, bevelEnabled: false });
+      g.rotateY(ry); const c = at(s, y, 0); g.translate(c.x, c.y, c.z);
+      this.add('trim', toIndexed(g));
+    };
+    for (let f = 0; f < floors; f++) {
+      const y0 = GH + f * FH, balcony = f === 1 || f === 4;
+      const wh = (f === 0 || f === 3 ? 0.66 : 0.6) * FH, top = y0 + FH * 0.84, bot = top - wh;
+      // string course at each floor that has no balcony slab
+      if (f > 0 && !balcony) blk('trim', w, 0.12, 0.1, w / 2, y0 + 0.04, 0.05);
+      for (let i = 0; i < nw; i++) {
+        const s = (i + 0.5) * sp;
+        // glass + frame from the atlas: mostly dark, some shuttered, a few lit
+        const r = rng(), k = r < 0.16 ? 3 : r < 0.3 ? 2 : r < 0.65 ? 0 : 1;
+        this.quad('window', at(s - ww / 2, bot, 0.02), d, up, ww, wh, (k + 1) / 4, 1, k / 4, 0);
+        // surround: jambs and a moulded head, proud of the wall so they shade the glass
+        for (const e of [-1, 1]) blk('trim', 0.16, wh + 0.1, 0.18, s + e * (ww / 2 + 0.08), bot + wh / 2, 0.09);
+        blk('trim', ww + 0.44, 0.16, 0.24, s, top + 0.1, 0.12);
+        if (f === 1) pediment(s, top + 0.18, ww + 0.6, 0.38, 0.22);
+        else if (f === 0 || f === 3) blk('trim', 0.26, 0.24, 0.2, s, top + 0.02, 0.12); // keystone
+        // sill, and a balconnette where there is no continuous balcony
+        if (!balcony) {
+          blk('trim', ww + 0.36, 0.09, 0.3, s, bot - 0.02, 0.15);
+          this.quad('railing', at(s - ww / 2 - 0.12, bot + 0.02, 0.32), d, up, ww + 0.24, 0.62, 0.45, 1);
+          blk('handrail', ww + 0.3, 0.04, 0.06, s, bot + 0.64, 0.32);
+        }
+      }
+    }
+    // ground floor: stone piers between the shop bays and at the ends
+    const bays = Math.max(1, Math.round(w / 6)), bw = w / bays;
+    for (let b = 0; b <= bays; b++) blk('trim', 0.5, GH - 0.3, 0.16, Math.min(w - 0.25, Math.max(0.25, b * bw)), (GH - 0.3) / 2, 0.08);
+    // dormers: one over every other window column, on the slope of the zinc
+    const slopeK = 2.0 / 3.4;
+    for (let i = 0; i < nw; i += 2) {
+      const s = (i + 0.5) * sp, k = rng() < 0.2 ? 3 : 0;
+      const yb = H + 0.75, yt = yb + 1.45, kf = -(0.75 * slopeK) + 0.05; // front face just proud of the slope
+      const dd = 1.6, kc = kf - dd / 2;
+      blk('trim', 1.25, yt - yb, dd, s, (yb + yt) / 2, kc);
+      this.quad('window', at(s - 0.36, yb + 0.2, kf + 0.01), d, up, 0.72, 1.0, (k + 1) / 4, 1, k / 4, 0);
+      pediment(s, yt, 1.5, 0.5, 0.2);
+      blk('roof', 1.35, 0.12, dd + 0.1, s, yt + 0.02, kc - 0.05);
     }
   }
 

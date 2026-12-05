@@ -105,6 +105,7 @@ class Game {
     // wet, reflective street surfaces
     for (const k of ['road', 'roadPlain', 'cobble']) { const m = this.world.materials[k]; m.envMap = Humans.envMap; m.envMapIntensity = 0.32; m.roughness = 0.66; m.metalness = 0.05; }
     this.world.addPuddles(Humans.envMap);
+    { const m = this.world.materials.window; m.envMap = Humans.envMap; m.envMapIntensity = 0.9; } // glass catches the sky
     // level: the one the campaign leads to; ?dev&level=N jumps straight to a level for testing
     // (developer and seeded pages start in Level 1 otherwise, whatever this device has played)
     const q = new URLSearchParams(location.search);
@@ -313,6 +314,7 @@ class Game {
     this.scene.background.copy(this._fogA);
     this.world.setSky(L.sky);
     this.world.materials.lamp.emissiveIntensity = L.lamp;
+    this.world.materials.window.emissiveIntensity = L.windowGlow; // lit rooms behind the windows
     for (const k of ['road', 'roadPlain', 'cobble']) this.world.materials[k].envMapIntensity = L.puddleEnv;
     this.effects.fireLightMul = L.fireLight;
     this.effects.smoke.mat.uniforms.uTint.value.setRGB(...L.smokeTint);

@@ -51,65 +51,6 @@ function grime(ctx, w, h, rnd, strength = 0.25) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Haussmann upper façade: 2 bays wide, 5 floors tall. v=0 is the first floor.
-export function facadeTexture(variant) {
-  const rnd = mulberry(100 + variant * 17);
-  const W = 512, H = 1024;
-  const [c, ctx] = canvas(W, H);
-  const stones = ['#d9ccb2', '#cfc2a6', '#e0d6c2', '#c7b99c'];
-  const base = stones[variant % stones.length];
-  ctx.fillStyle = base; ctx.fillRect(0, 0, W, H);
-  noise(ctx, W, H, 9000, rnd, 0.07);
-  const floorH = H / 5;
-  // stone block joints
-  ctx.strokeStyle = 'rgba(90,75,55,0.12)'; ctx.lineWidth = 1;
-  for (let y = 0; y < H; y += 26) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
-  for (let f = 0; f < 5; f++) {
-    const top = H - (f + 1) * floorH; // canvas y of floor top (f=0 is bottom)
-    // cornice band
-    ctx.fillStyle = 'rgba(255,250,240,0.35)'; ctx.fillRect(0, top + floorH - 10, W, 4);
-    ctx.fillStyle = 'rgba(60,50,40,0.28)'; ctx.fillRect(0, top + floorH - 6, W, 6);
-    const tall = f === 0 || f === 3 ? 0.66 : 0.6;
-    for (let b = 0; b < 2; b++) {
-      const cx = W / 4 + b * (W / 2);
-      const ww = 92, wh = floorH * tall;
-      const wx = cx - ww / 2, wy = top + floorH * 0.16;
-      // window surround
-      ctx.fillStyle = 'rgba(255,248,235,0.45)'; ctx.fillRect(wx - 9, wy - 12, ww + 18, wh + 16);
-      ctx.fillStyle = 'rgba(70,60,45,0.25)'; ctx.fillRect(wx - 9, wy - 12, ww + 18, 4);
-      // pediment on 2nd floor
-      if (f === 1) {
-        ctx.fillStyle = 'rgba(255,248,235,0.5)';
-        ctx.beginPath(); ctx.moveTo(wx - 14, wy - 12); ctx.lineTo(cx, wy - 36); ctx.lineTo(wx + ww + 14, wy - 12); ctx.fill();
-      }
-      // glass
-      const lit = rnd() < 0.18;
-      const g = ctx.createLinearGradient(0, wy, 0, wy + wh);
-      if (lit) { g.addColorStop(0, '#6d5a3e'); g.addColorStop(1, '#3b3022'); }
-      else { g.addColorStop(0, '#2f3a45'); g.addColorStop(0.5, '#1d242c'); g.addColorStop(1, '#262d33'); }
-      ctx.fillStyle = g; ctx.fillRect(wx, wy, ww, wh);
-      // curtains
-      if (rnd() < 0.5) { ctx.fillStyle = 'rgba(230,225,210,0.35)'; ctx.fillRect(wx + 4, wy + 4, 18, wh - 8); ctx.fillRect(wx + ww - 22, wy + 4, 18, wh - 8); }
-      // frames (French windows)
-      ctx.strokeStyle = '#ece8df'; ctx.lineWidth = 5; ctx.strokeRect(wx, wy, ww, wh);
-      ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.moveTo(cx, wy); ctx.lineTo(cx, wy + wh); ctx.stroke();
-      for (let k = 1; k < 4; k++) { ctx.beginPath(); ctx.moveTo(wx, wy + (wh * k) / 4); ctx.lineTo(wx + ww, wy + (wh * k) / 4); ctx.stroke(); }
-      // balconnette railing on floors without full balcony
-      if (f !== 1 && f !== 4) {
-        const ry = wy + wh - 34;
-        ctx.strokeStyle = '#1b1b1d'; ctx.lineWidth = 2;
-        ctx.strokeRect(wx - 4, ry, ww + 8, 30);
-        for (let x = wx; x < wx + ww; x += 7) { ctx.beginPath(); ctx.moveTo(x, ry); ctx.lineTo(x, ry + 30); ctx.stroke(); }
-        ctx.beginPath(); ctx.arc(cx, ry + 15, 9, 0, Math.PI * 2); ctx.stroke();
-      }
-    }
-  }
-  grime(ctx, W, H, rnd, 0.9);
-  return tex(c);
-}
-
 // Ground floor shop fronts — 6 m wide, 4.5 m tall.
 const SHOPS = [
   { name: 'CAFÉ', bg: '#1f3b2e', fg: '#e8d9a8', glow: '#c99a55' },
@@ -191,24 +132,6 @@ export function stoneTexture() {
   ctx.fillStyle = 'rgba(70,60,45,0.15)';
   for (let y = 0; y < 256; y += 32) ctx.fillRect(0, y, 256, 2);
   grime(ctx, 256, 256, rnd, 1);
-  return tex(c);
-}
-
-// Mansard roof: zinc with dormer windows (2 per 6 m tile).
-export function roofTexture() {
-  const rnd = mulberry(11);
-  const [c, ctx] = canvas(512, 256);
-  ctx.fillStyle = '#5c646b'; ctx.fillRect(0, 0, 512, 256);
-  for (let x = 0; x < 512; x += 12) { ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.fillRect(x, 0, 2, 256); ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.fillRect(x + 3, 0, 1, 256); }
-  noise(ctx, 512, 256, 3000, rnd, 0.06);
-  for (let b = 0; b < 2; b++) {
-    const cx = 128 + b * 256;
-    ctx.fillStyle = '#e0d6c2'; ctx.fillRect(cx - 40, 70, 80, 130);
-    ctx.beginPath(); ctx.moveTo(cx - 48, 72); ctx.lineTo(cx, 34); ctx.lineTo(cx + 48, 72); ctx.fill();
-    ctx.fillStyle = '#20272e'; ctx.fillRect(cx - 28, 86, 56, 104);
-    ctx.strokeStyle = '#eee'; ctx.lineWidth = 3; ctx.strokeRect(cx - 28, 86, 56, 104);
-    ctx.beginPath(); ctx.moveTo(cx, 86); ctx.lineTo(cx, 190); ctx.stroke();
-  }
   return tex(c);
 }
 
@@ -509,4 +432,136 @@ export function railingTexture() {
   for (let x = 8; x < 256; x += 10) { ctx.beginPath(); ctx.moveTo(x, 4); ctx.lineTo(x, 60); ctx.stroke(); }
   for (let x = 32; x < 256; x += 64) { ctx.beginPath(); ctx.arc(x, 32, 14, 0, 7); ctx.stroke(); }
   return tex(c, { srgb: true });
+}
+
+// ---------------------------------------------------------------------------
+// Relief. A tangent-space normal map from a canvas, reading its brightness as height
+// (dark = recessed: mortar joints, paving gaps, cracks). Not sRGB: it holds vectors.
+export function normalFromCanvas(src, strength = 2) {
+  const W = src.width, H = src.height;
+  const s = src.getContext('2d').getImageData(0, 0, W, H).data;
+  const h = new Float32Array(W * H);
+  for (let i = 0; i < W * H; i++) h[i] = (s[i * 4] * 0.3 + s[i * 4 + 1] * 0.59 + s[i * 4 + 2] * 0.11) / 255;
+  const [c, ctx] = canvas(W, H);
+  const img = ctx.createImageData(W, H), o = img.data;
+  const at = (x, y) => h[((y + H) % H) * W + ((x + W) % W)]; // wraps: the maps tile
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const dx = (at(x + 1, y) - at(x - 1, y)) * strength, dy = (at(x, y + 1) - at(x, y - 1)) * strength;
+    const l = Math.hypot(dx, dy, 1), i = (y * W + x) * 4;
+    // canvas y runs down, texture v up: green flips
+    o[i] = (-dx / l * 0.5 + 0.5) * 255; o[i + 1] = (dy / l * 0.5 + 0.5) * 255; o[i + 2] = (1 / l * 0.5 + 0.5) * 255; o[i + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  return tex(c, { srgb: false });
+}
+export function normalFromTexture(t, strength) { return normalFromCanvas(t.image, strength); }
+
+// Haussmann wall without painted windows (the windows are geometry, World._building):
+// one 6 m bay across, five floors up, dressed-stone courses and rain streaks under the two
+// window columns at u = 0.25 and 0.75. Returns { map, normalMap }.
+export function facadeWallTexture(variant) {
+  const rnd = mulberry(900 + variant * 13);
+  const W = 512, H = 1024;
+  const [c, ctx] = canvas(W, H), [hc, hx] = canvas(W, H);
+  const stones = ['#d9ccb2', '#cfc2a6', '#e0d6c2', '#c7b99c'];
+  ctx.fillStyle = stones[variant % stones.length]; ctx.fillRect(0, 0, W, H);
+  hx.fillStyle = '#c8c8c8'; hx.fillRect(0, 0, W, H);
+  // dressed blocks: each a touch lighter or darker, the joints sunk in the height map
+  const course = 26;
+  for (let y = 0, row = 0; y < H; y += course, row++) {
+    const len = 70 + rnd() * 50;
+    for (let x = -(row % 2) * len / 2; x < W; x += len) {
+      const v = rnd() * 0.08 - 0.04;
+      ctx.fillStyle = v > 0 ? `rgba(255,250,240,${v})` : `rgba(60,50,35,${-v})`;
+      ctx.fillRect(x, y, len, course);
+      hx.fillStyle = '#5a5a5a'; hx.fillRect(x, y, 2, course);
+    }
+    hx.fillStyle = '#4a4a4a'; hx.fillRect(0, y, W, 2);
+    ctx.fillStyle = 'rgba(90,75,55,0.16)'; ctx.fillRect(0, y, W, 1.5);
+  }
+  noise(ctx, W, H, 12000, rnd, 0.07);
+  noise(hx, W, H, 9000, rnd, 0.18);
+  // soot and rain: streaks below each window, darker towards the street
+  const floorH = H / 5;
+  for (let f = 0; f < 5; f++) for (const u of [0.25, 0.75]) {
+    const sill = H - f * floorH - floorH * 0.18;
+    for (let k = 0; k < 5; k++) {
+      const x = u * W - 50 + rnd() * 100, len = floorH * (0.2 + rnd() * 0.5);
+      const g = ctx.createLinearGradient(0, sill, 0, sill + len);
+      g.addColorStop(0, 'rgba(45,38,30,0.16)'); g.addColorStop(1, 'rgba(45,38,30,0)');
+      ctx.fillStyle = g; ctx.fillRect(x, sill, 3 + rnd() * 10, len);
+    }
+  }
+  const base = ctx.createLinearGradient(0, H * 0.7, 0, H);
+  base.addColorStop(0, 'rgba(40,34,28,0)'); base.addColorStop(1, 'rgba(40,34,28,0.18)');
+  ctx.fillStyle = base; ctx.fillRect(0, 0, W, H);
+  grime(ctx, W, H, rnd, 0.7);
+  return { map: tex(c), height: hc }; // the caller turns `height` into a normal map (normalFromCanvas)
+}
+
+// Window atlas: four 1.1 x 2 m French windows side by side (u = k/4 .. (k+1)/4).
+//  0, 1 dark glass with net curtains, 2 shutters half closed, 3 lit (warm room behind).
+// emissive: black except the lit window's glass, so one material shows them all and a
+// lighting preset turns the evening lamps up or down (emissiveIntensity).
+export function windowAtlasTexture() {
+  const rnd = mulberry(77);
+  const CW = 128, H = 256, W = CW * 4;
+  const [c, ctx] = canvas(W, H), [e, ex] = canvas(W, H);
+  ex.fillStyle = '#000'; ex.fillRect(0, 0, W, H);
+  for (let k = 0; k < 4; k++) {
+    const x0 = k * CW, f = 8;
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    if (k === 3) { g.addColorStop(0, '#8a6a40'); g.addColorStop(1, '#4a3420'); }
+    else { g.addColorStop(0, '#53606c'); g.addColorStop(0.45, '#1c232a'); g.addColorStop(1, '#2a3036'); }
+    ctx.fillStyle = g; ctx.fillRect(x0, 0, CW, H);
+    // sky reflection: a pale diagonal sheen in the upper panes
+    ctx.fillStyle = 'rgba(200,210,220,0.10)';
+    ctx.beginPath(); ctx.moveTo(x0, 30); ctx.lineTo(x0 + CW, 0); ctx.lineTo(x0 + CW, 40); ctx.lineTo(x0, 90); ctx.fill();
+    if (k === 3) {
+      const eg = ex.createRadialGradient(x0 + CW / 2, H * 0.4, 5, x0 + CW / 2, H * 0.45, H * 0.6);
+      eg.addColorStop(0, '#ffd59a'); eg.addColorStop(1, '#7a4a1c');
+      ex.fillStyle = eg; ex.fillRect(x0 + f, f, CW - 2 * f, H - 2 * f);
+    }
+    if (k < 2 || k === 3) { // net curtains
+      ctx.fillStyle = k === 3 ? 'rgba(255,230,190,0.35)' : 'rgba(225,220,205,0.30)';
+      ctx.fillRect(x0 + f + 4, f + 6, 26, H - 2 * f - 12); ctx.fillRect(x0 + CW - f - 30, f + 6, 26, H - 2 * f - 12);
+      ex.fillStyle = 'rgba(0,0,0,0.45)'; if (k === 3) { ex.fillRect(x0 + f + 4, f + 6, 26, H - 2 * f - 12); ex.fillRect(x0 + CW - f - 30, f + 6, 26, H - 2 * f - 12); }
+    }
+    if (k === 2) { // persiennes: grey-green slatted shutters folded half across
+      for (const sx of [x0 + f, x0 + CW - f - 38]) {
+        ctx.fillStyle = '#6f776a'; ctx.fillRect(sx, f, 38, H - 2 * f);
+        ctx.fillStyle = 'rgba(0,0,0,0.25)'; for (let y = f + 4; y < H - f; y += 7) ctx.fillRect(sx, y, 38, 2);
+      }
+    }
+    // frame, central meeting rail and three glazing bars per leaf
+    ctx.strokeStyle = '#ece8df'; ctx.lineWidth = f; ctx.strokeRect(x0 + f / 2, f / 2, CW - f, H - f);
+    ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(x0 + CW / 2, 0); ctx.lineTo(x0 + CW / 2, H); ctx.stroke();
+    ctx.lineWidth = 3;
+    for (let j = 1; j < 4; j++) { ctx.beginPath(); ctx.moveTo(x0, (H * j) / 4); ctx.lineTo(x0 + CW, (H * j) / 4); ctx.stroke(); }
+    ex.strokeStyle = '#000'; ex.lineWidth = f; ex.strokeRect(x0 + f / 2, f / 2, CW - f, H - f);
+    ex.lineWidth = 5; ex.beginPath(); ex.moveTo(x0 + CW / 2, 0); ex.lineTo(x0 + CW / 2, H); ex.stroke();
+    ex.lineWidth = 3; for (let j = 1; j < 4; j++) { ex.beginPath(); ex.moveTo(x0, (H * j) / 4); ex.lineTo(x0 + CW, (H * j) / 4); ex.stroke(); }
+  }
+  noise(ctx, W, H, 1500, rnd, 0.05);
+  const map = tex(c, { repeat: false }), emissiveMap = tex(e, { repeat: false });
+  return { map, emissiveMap };
+}
+
+// Zinc for the mansards, standing seams every 40 cm, no painted dormers (they are geometry).
+export function zincTexture() {
+  const rnd = mulberry(12);
+  const [c, ctx] = canvas(256, 256), [hc, hx] = canvas(256, 256);
+  ctx.fillStyle = '#5f676e'; ctx.fillRect(0, 0, 256, 256);
+  hx.fillStyle = '#808080'; hx.fillRect(0, 0, 256, 256);
+  for (let x = 0; x < 256; x += 16) {
+    const v = rnd() * 0.1 - 0.05;
+    ctx.fillStyle = v > 0 ? `rgba(255,255,255,${v})` : `rgba(0,0,0,${-v})`; ctx.fillRect(x, 0, 16, 256);
+    ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.fillRect(x, 0, 2, 256);
+    ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fillRect(x + 2, 0, 1, 256);
+    hx.fillStyle = '#ffffff'; hx.fillRect(x, 0, 2, 256);
+  }
+  noise(ctx, 256, 256, 2500, rnd, 0.06);
+  // streaks of oxidation running down the slope
+  for (let i = 0; i < 30; i++) { ctx.fillStyle = `rgba(200,205,200,${0.03 + rnd() * 0.05})`; ctx.fillRect(rnd() * 256, rnd() * 256, 3 + rnd() * 6, 40 + rnd() * 120); }
+  return { map: tex(c), height: hc };
 }

@@ -22,7 +22,7 @@ export const LIGHTING = {
     sunColor: 0xffd6a8, sunI: 2.4, sunOffset: [-30, 70, -38],
     exposure: 1.15, baseFog: 0.0088, fogA: 0x7f786f, fogB: 0x6e6258,
     sky: { horizon: [0.62, 0.56, 0.50], low: [0.50, 0.47, 0.45], top: [0.24, 0.27, 0.31], glow: [0.9, 0.55, 0.28], glowK: 0.45, haze: [0.38, 0.33, 0.30] },
-    lamp: 0.4, beaconOn: 14, beaconOff: 2, fireLight: 1, puddleEnv: 0.32, smokeTint: [1, 1, 1],
+    lamp: 0.4, beaconOn: 14, beaconOff: 2, fireLight: 1, windowGlow: 0.5, puddleEnv: 0.32, smokeTint: [1, 1, 1],
   },
   // night: cool moonlight fill, sodium lamps, fire and beacons do the lighting.
   // Kept bright enough that silhouettes read against the street (gameplay first).
@@ -31,7 +31,7 @@ export const LIGHTING = {
     sunColor: 0x9db4e8, sunI: 0.75, sunOffset: [26, 70, -30],
     exposure: 1.3, baseFog: 0.0105, fogA: 0x23262e, fogB: 0x3a2c22,
     sky: { horizon: [0.20, 0.13, 0.09], low: [0.08, 0.08, 0.10], top: [0.02, 0.03, 0.05], glow: [0.75, 0.32, 0.12], glowK: 0.35, haze: [0.16, 0.10, 0.07] },
-    lamp: 3.2, beaconOn: 24, beaconOff: 3, fireLight: 1.7, puddleEnv: 0.5, smokeTint: [0.42, 0.39, 0.38],
+    lamp: 3.2, beaconOn: 24, beaconOff: 3, fireLight: 1.7, windowGlow: 1.8, puddleEnv: 0.5, smokeTint: [0.42, 0.39, 0.38],
   },
   // Level 3: later the same night, a large square. Cooler and a little clearer than `night`,
   // so the far side of the square and its landmarks still read through the haze.
@@ -40,7 +40,7 @@ export const LIGHTING = {
     sunColor: 0xa6bce8, sunI: 0.8, sunOffset: [26, 70, -30],
     exposure: 1.35, baseFog: 0.0092, fogA: 0x252a34, fogB: 0x3a2e26,
     sky: { horizon: [0.17, 0.14, 0.13], low: [0.08, 0.09, 0.12], top: [0.02, 0.03, 0.06], glow: [0.55, 0.28, 0.14], glowK: 0.28, haze: [0.14, 0.12, 0.11] },
-    lamp: 3.6, beaconOn: 26, beaconOff: 3, fireLight: 1.5, puddleEnv: 0.6, smokeTint: [0.44, 0.42, 0.42],
+    lamp: 3.6, beaconOn: 26, beaconOff: 3, fireLight: 1.5, windowGlow: 1.8, puddleEnv: 0.6, smokeTint: [0.44, 0.42, 0.42],
   },
   // Level 4: a station at night. The same lights do an interior's work: the "sun" comes almost
   // straight down like the hall's lamps (the roofs cast no shadow), the fill is warm and even.
@@ -49,7 +49,7 @@ export const LIGHTING = {
     sunColor: 0xfff0d8, sunI: 1.35, sunOffset: [8, 70, 14],
     exposure: 1.2, baseFog: 0.0065, fogA: 0x1c2028, fogB: 0x30281f,
     sky: { horizon: [0.16, 0.12, 0.10], low: [0.07, 0.08, 0.11], top: [0.02, 0.03, 0.05], glow: [0.6, 0.28, 0.12], glowK: 0.3, haze: [0.13, 0.11, 0.10] },
-    lamp: 3.4, beaconOn: 24, beaconOff: 3, fireLight: 1.4, puddleEnv: 0.4, smokeTint: [0.5, 0.48, 0.47],
+    lamp: 3.4, beaconOn: 24, beaconOff: 3, fireLight: 1.4, windowGlow: 1.4, puddleEnv: 0.4, smokeTint: [0.5, 0.48, 0.47],
   },
   // Level 5: the canal an hour before dawn. Mist on the water, the lamps along the promenades,
   // a cold moon high over the quays.
@@ -58,7 +58,7 @@ export const LIGHTING = {
     sunColor: 0xa9bfe6, sunI: 1.25, sunOffset: [-24, 70, 30],
     exposure: 1.22, baseFog: 0.0095, fogA: 0x141a24, fogB: 0x2a2420,
     sky: { horizon: [0.12, 0.13, 0.17], low: [0.06, 0.08, 0.13], top: [0.02, 0.03, 0.07], glow: [0.5, 0.3, 0.18], glowK: 0.22, haze: [0.12, 0.12, 0.14] },
-    lamp: 3.8, beaconOn: 24, beaconOff: 3, fireLight: 1.6, puddleEnv: 0.55, smokeTint: [0.42, 0.42, 0.44],
+    lamp: 3.8, beaconOn: 24, beaconOff: 3, fireLight: 1.6, windowGlow: 1.6, puddleEnv: 0.55, smokeTint: [0.42, 0.42, 0.44],
   },
   // Level 6: Place de la République from 05h10 (the blue hour) to 05h40 (first light). The level
   // moves from `dawn0` to `dawn` as it is played (mixLighting): the same lights, other values.
@@ -67,14 +67,14 @@ export const LIGHTING = {
     sunColor: 0xa8bce6, sunI: 0.9, sunOffset: [40, 40, 60],
     exposure: 1.3, baseFog: 0.0085, fogA: 0x2a3142, fogB: 0x3a3230,
     sky: { horizon: [0.24, 0.22, 0.28], low: [0.11, 0.13, 0.2], top: [0.03, 0.05, 0.11], glow: [0.6, 0.36, 0.3], glowK: 0.3, haze: [0.18, 0.17, 0.2] },
-    lamp: 3.2, beaconOn: 22, beaconOff: 3, fireLight: 1.3, puddleEnv: 0.55, smokeTint: [0.5, 0.5, 0.54],
+    lamp: 3.2, beaconOn: 22, beaconOff: 3, fireLight: 1.3, windowGlow: 1.4, puddleEnv: 0.55, smokeTint: [0.5, 0.5, 0.54],
   },
   dawn: {
     hemiSky: 0xa9b6cc, hemiGround: 0x6a5a4a, hemiI: 1.75,
     sunColor: 0xffc49a, sunI: 1.9, sunOffset: [60, 22, 50],
     exposure: 1.18, baseFog: 0.0075, fogA: 0x8a8c96, fogB: 0x8a7464,
     sky: { horizon: [0.86, 0.6, 0.48], low: [0.56, 0.52, 0.56], top: [0.26, 0.34, 0.48], glow: [1.0, 0.62, 0.36], glowK: 0.55, haze: [0.6, 0.5, 0.46] },
-    lamp: 0.6, beaconOn: 14, beaconOff: 2, fireLight: 1, puddleEnv: 0.4, smokeTint: [0.85, 0.8, 0.78],
+    lamp: 0.6, beaconOn: 14, beaconOff: 2, fireLight: 1, windowGlow: 0.35, puddleEnv: 0.4, smokeTint: [0.85, 0.8, 0.78],
   },
 };
 
