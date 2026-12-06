@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import { mulberry } from './textures.js';
 import { quietly } from './world.js';
 import { scatterGrime } from './grime.js';
+import { wallaceFountain, newsKiosk, placeFree } from './dressing.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const UP = V(0, 1, 0);
@@ -143,6 +144,9 @@ class Builder {
     this._furniture();
     this._places();
     this._vans();
+    // Wallace fountains and a newspaper kiosk on the square (dressing.js)
+    for (const c of [[[-36, -965], [-36, -970], [-32, -962]], [[36, -1030], [36, -1025], [32, -1032]]]) placeFree(w, c, 0.75, (x, z) => wallaceFountain(w, x, z, 0));
+    placeFree(w, [[30, -960], [30, -966], [-30, -1032]], 1.7, (x, z) => newsKiosk(w, x, z, x > 0 ? -Math.PI / 2 : Math.PI / 2, 0));
     w._flush(D.group, ['rLit', 'rSign']);
     scatterGrime(D.group, REP.walkRects, (x, z) => (D.sidewalks.some((r) => x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1) ? 0.14 : 0), 5606);
     for (const o of [...this.scene.children]) if (!before.has(o)) D.group.add(o);

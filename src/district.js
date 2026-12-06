@@ -17,6 +17,7 @@ import * as THREE from 'three';
 import { mulberry, streetSignTexture, bannerTexture, normalFromTexture } from './textures.js';
 import { quietly, artQuietly, toIndexed, QUIET_BATCHES } from './world.js';
 import { scatterGrime } from './grime.js';
+import { postBase, lantern, kerbs, wallaceFountain, newsKiosk, placeFree } from './dressing.js';
 
 // the art upgrade's own batches here: merged off the main random stream (see World._flush)
 for (const k of ['drot', 'dshut:0', 'dshut:1', 'dshut:2']) QUIET_BATCHES.add(k);
@@ -502,9 +503,21 @@ class Builder {
     this.cyl('black', 0.22, 0.26, 0.5, x, y + 0.25, z, 10);
     for (let k = 0; k < heads; k++) {
       const a = (k / heads) * Math.PI * 2 + 0.4, hx = x + Math.cos(a) * 0.7, hz = z + Math.sin(a) * 0.7;
-      this.box('black', 0.06, 0.06, 0.8, (x + hx) / 2, y + 4.45, (z + hz) / 2, -a + Math.PI / 2);
-      this.box('lamp', 0.36, 0.5, 0.36, hx, y + 4.15, hz);
+      // the old straight arm and box lantern stay as specks (same batches, same draws)
+      this.box('black', 0.001, 0.001, 0.001, x, y + 4.45, z, -a + Math.PI / 2);
+      this.box('lamp', 0.001, 0.001, 0.001, x, y + 4.15, z);
     }
+    // dressed on the art stream: a fluted foot, collars, curved arms and hanging lanterns
+    artQuietly(() => {
+      const w = this.w;
+      postBase(w, x, y, z, 1.15, [2.5, 4.1]);
+      const top = new THREE.SphereGeometry(0.09, 8, 6); top.translate(x, y + 4.68, z); w.add('xIron', top);
+      for (let k = 0; k < heads; k++) {
+        const a = (k / heads) * Math.PI * 2 + 0.4, ca = Math.cos(a), sa = Math.sin(a), P = (r, h) => V(x + ca * r, y + h, z + sa * r);
+        w.add('xIron', new THREE.TubeGeometry(new THREE.CatmullRomCurve3([P(0, 4.3), P(0.25, 4.62), P(0.55, 4.78), P(0.78, 4.74)]), 10, 0.035, 5));
+        lantern(w, x + ca * 0.78, y + 4.18, z + sa * 0.78, 0.95);
+      }
+    });
     this.collider(x - 0.2, z - 0.2, x + 0.2, z + 0.2, 5, 'prop');
     this.pool(x, z, 6.5, 0);
   }
@@ -543,6 +556,11 @@ class Builder {
     this._exit();
     this._dressing();
     // the batches become this district's meshes, in its own group
+    // kerbs, gutters and potelets; Wallace fountains and a kiosk on the square (dressing.js)
+    const inWalk = (x, z) => DISTRICT.walkRects.some(([x0, z0, x1, z1]) => x >= x0 && x <= x1 && z >= z0 && z <= z1);
+    kerbs(w, D.sidewalks, inWalk, (x, z) => this.gh(x, z));
+    for (const c of [[[-40, 372], [-40, 376], [-38, 368]], [[40, 420], [40, 424], [38, 416]], [[-9.5, 300], [-9.5, 304], [-9.5, 296]], [[9.5, 196], [9.5, 200], [9.5, 192]]]) placeFree(w, c, 0.75, (x, z) => wallaceFountain(w, x, z, this.gh(x, z)));
+    placeFree(w, [[40, 394], [40, 398], [-40, 410]], 1.7, (x, z) => newsKiosk(w, x, z, x > 0 ? -Math.PI / 2 : Math.PI / 2, this.gh(x, z)));
     w._flush(D.group, ['dlit', 'dpool', 'dsign', 'dshop', 'dglobe', 'dneon']);
     scatterGrime(D.group, DISTRICT.walkRects, (x, z) => this.gh(x, z), 5303);
     for (const m of D.group.children) if (m.name.startsWith('dpool')) { m.renderOrder = 2; m.receiveShadow = false; }

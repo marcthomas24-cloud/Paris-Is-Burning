@@ -21,6 +21,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { mulberry } from './textures.js';
 import { quietly } from './world.js';
 import { scatterGrime } from './grime.js';
+import { kerbs, wallaceFountain, placeFree } from './dressing.js';
 import { vanParts } from './vehicles.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -196,6 +197,11 @@ class Builder {
     this._furniture();
     this._cars();
     this._ends();
+    // kerbs, gutters and potelets; Wallace fountains on the quays (dressing.js)
+    const inWalk = (x, z) => Q.walkRects.some(([x0, z0, x1, z1]) => x >= x0 && x <= x1 && z >= z0 && z <= z1);
+    const qh = (x, z) => (D.sidewalks.some((r) => x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1) ? 0.14 : 0);
+    kerbs(w, D.sidewalks, inWalk, qh);
+    for (const [x, z] of [[-9, -620], [9, -700], [-9, -780]]) placeFree(w, [0, 3, -3, 6, -6].map((d) => [x, z + d]), 0.75, (fx, fz) => wallaceFountain(w, fx, fz, qh(fx, fz)));
     w._flush(D.group, ['qLit', 'qPool', 'qSign', 'qWater']);
     scatterGrime(D.group, Q.walkRects, (x, z) => (D.sidewalks.some((r) => x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1) ? 0.14 : 0), 5505, { density: 0.8 });
     for (const m of D.group.children) if (m.name.startsWith('qPool')) { m.renderOrder = 2; m.receiveShadow = false; }

@@ -6,6 +6,7 @@ import * as T from './textures.js';
 import { carParts, carTypeAt, vanParts } from './vehicles.js';
 import { patchVehicleMaterial } from './burn.js';
 import { scatterGrime } from './grime.js';
+import { parisLamp, streetLamp, kerbs, wallaceFountain, newsKiosk, placeFree } from './dressing.js';
 
 export const LAYOUT = {
   roadHalf: 9,
@@ -37,7 +38,9 @@ export function artQuietly(fn) {
   Math.random = ART;
   try { return fn(); } finally { Math.random = r; }
 }
-export const QUIET_BATCHES = new Set(['window', 'trim', 'handrail']); // see _flush
+// see _flush. The x* batches are dressing.js's (listed here: it imports this module, which
+// imports it back, so it can't add to the set while this module is still loading)
+export const QUIET_BATCHES = new Set(['window', 'trim', 'handrail', 'xIron', 'xLamp', 'xGreen', 'xGranite', 'xSett', 'xKiosk']);
 export function quietly(fn) {
   const r = Math.random;
   Math.random = QUIET;
@@ -91,6 +94,7 @@ export class World {
     this._buildVehicles();
     this._buildBarricades();
     this._buildImpostorCrowds();
+    this._dressStreets();
     this._flush();
     // glass, litter and stains on the boulevard and its side streets (art stream, grime.js)
     const L = LAYOUT, B = L.bounds;
@@ -897,9 +901,29 @@ export class World {
 
   _lamp(x, z, side) {
     this.cyl('black', 0.06, 0.1, 5.5, x, 2.75, z, 8);
-    this.box('black', 0.08, 0.08, 1.2, x - side * 0.5, 5.4, z, Math.PI / 2);
-    this.box('lamp', 0.32, 0.4, 0.32, x - side * 1.0, 5.15, z);
+    // the old arm and box lantern stay as specks inside the post, so the batches and the random
+    // draws are as they were; the post is dressed on the art stream (dressing.js)
+    this.box('black', 0.001, 0.001, 0.001, x, 5.4, z, Math.PI / 2);
+    this.box('lamp', 0.001, 0.001, 0.001, x, 5.0, z);
+    parisLamp(this, x, z, side);
     this.addCollider(x - 0.15, z - 0.15, x + 0.15, z + 0.15, 5);
+  }
+
+  // Granite kerbs, sett gutters and corner potelets along the boulevard and its side streets,
+  // Wallace fountains and a newspaper kiosk by the Rue de Malte (dressing.js, art stream)
+  _dressStreets() {
+    const L = LAYOUT;
+    const inRoad = (x, z) => this.roads.some((r) => x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1);
+    // street lamps along both kerbs, arms out over the road (the boulevard never had any: the
+    // old loop's spacing never met its own test)
+    for (let z = -210; z <= 220; z += 28) for (const side of [-1, 1]) {
+      if (L.crossStreets.some((s) => Math.abs(z - s.z) < s.half + 3)) continue;
+      placeFree(this, [0, 2, -2, 4, -4].map((d) => [side * 9.75, z + d]), 0.35, (x, lz) => streetLamp(this, x, lz, side));
+    }
+    kerbs(this, this.sidewalks, inRoad, (x, z) => this.groundHeight(x, z));
+    const fountain = (x, z) => wallaceFountain(this, x, z, 0.14);
+    for (const [x, z0] of [[-11.3, 44], [11.3, -76], [-11.3, -138], [11.3, 118]]) placeFree(this, [0, 2, -2, 4, -4, 6].map((d) => [x, z0 + d]), 0.75, fountain);
+    placeFree(this, [-2, 0, 3, 6, 9, 12].map((z) => [12.3, z]), 1.7, (x, z) => newsKiosk(this, x, z, -Math.PI / 2, 0.14));
   }
 
   _terrace(x, z, side) {
@@ -965,6 +989,12 @@ export class World {
     const dome = new THREE.SphereGeometry(0.72, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2);
     dome.translate(x, 3.2, z); this.add('morris', dome);
     this.cyl('morris', 0.04, 0.12, 0.5, x, 3.95, z, 8);
+    // mouldings, the scalloped crown and a finial (art stream, into the same batch)
+    artQuietly(() => {
+      for (const [r, h, y] of [[0.73, 0.06, 0.45], [0.72, 0.08, 2.96], [0.8, 0.05, 3.2]]) { const g = new THREE.CylinderGeometry(r, r, h, 18); g.translate(x, y, z); this.add('morris', g); }
+      for (let k = 0; k < 16; k++) { const a = (k / 16) * Math.PI * 2, g = new THREE.SphereGeometry(0.075, 6, 4); g.scale(1, 1.3, 1); g.translate(x + Math.cos(a) * 0.74, 3.3, z + Math.sin(a) * 0.74); this.add('morris', g); }
+      const f = new THREE.SphereGeometry(0.08, 8, 6); f.translate(x, 4.25, z); this.add('morris', f);
+    });
     this.addCollider(x - 0.8, z - 0.8, x + 0.8, z + 0.8, 4);
   }
 

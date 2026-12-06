@@ -116,15 +116,43 @@ work on phones.
   time, health and crowd positions, and Levels 1, 2, 3, 5 and 6 match for 12 s.
 - Before and after: `docs/art-upgrade-slice5.jpg`.
 
+## Slice 6: street dressing (done)
+
+- `src/dressing.js`, used on Levels 1 to 6:
+  - **Paris street lamps.** Every lamp post (`World._lamp`) gets a fluted cast-iron foot,
+    collars, a scrolled bracket and a six-sided lantern, or a lantern on top where it stands
+    free. The district's candelabras get the same foot, curved arms and hanging lanterns. The
+    lantern glass is the `lamp` material, so it glows with each level's lighting.
+  - **Boulevard lamps.** The boulevard never had any: the old loop's spacing never met its own
+    test. It now has a lamp every 28 m along both kerbs, arms out over the road.
+  - **Kerbs and gutters.** Granite kerb stones along every pavement edge that meets a road or
+    square, and a strip of setts in the gutter beside them.
+  - **Potelets.** Slim cast-iron bollards near both ends of every long kerb run, where the
+    pavement meets a corner or a crossing.
+  - **Wallace fountains.** Four caryatids under a scalloped dome: four on the boulevard, up to
+    four in the district, three on the quays, two on the square of Level 6.
+  - **Newspaper kiosks.** Shut and tagged, with a sign frieze, magazine panels and a domed
+    roof: one by the Rue de Malte, one on the district's square, one on Level 6.
+  - The Morris columns get mouldings, a scalloped crown and a finial.
+- Each new piece checks for colliders before it is placed, so nothing lands on a bench, a
+  tree or a terrace.
+- The geometry is built on the art stream, into batches merged off the main stream. With
+  the new colliders switched off, every level replays exactly as before.
+- **Play changes slightly.** The lamps, fountains, kiosks and potelets have colliders, so
+  people walk round them, and seeded crowd positions differ a little from slice 5. The
+  navigation check reaches every landmark on Levels 3, 5 and 6, with no closed-off pockets.
+  Level 1's navigation is as before (its few unreachable cells along the north edge were
+  there already). The Level 1 bot run still finishes the level, now with 6873 points and full
+  health (5683 before).
+- Before and after: `docs/art-upgrade-slice6.jpg`.
+
 ## Next slices (proposed order)
 
-1. **Street dressing.** Proper Paris street lamps, Wallace fountains, kiosks, bollards, gutters
-   with kerb height, and decals (wet patches, soot, graffiti, posters).
-2. **Vehicles.** Rounded car bodies with wheel arches and glass. Optionally CC0 glTF models,
+1. **Vehicles.** Rounded car bodies with wheel arches and glass. Optionally CC0 glTF models,
    each logged in `release-readiness.md`.
-3. **Characters.** Better materials and wrinkle normals on the riot gear. The crowd impostors
+2. **Characters.** Better materials and wrinkle normals on the riot gear. The crowd impostors
    at distance.
-4. **Effects.** Fire and smoke from flipbook textures with soft particles, embers, and heat
+3. **Effects.** Fire and smoke from flipbook textures with soft particles, embers, and heat
    haze.
 
 ## Asset sourcing
