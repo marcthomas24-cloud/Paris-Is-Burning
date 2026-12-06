@@ -755,7 +755,9 @@ export class Crowd {
     for (const b of this.bg) {
       if ((b.x - cam.x) ** 2 + (b.z - cam.z) ** 2 > 195 * 195) continue;
       if (ex.length && ex.some((r) => b.x > r.x0 && b.x < r.x1 && b.z > r.z0 && b.z < r.z1)) continue;
-      F.add(b.kind, b.walk, { x: b.x, y: 0, z: b.z, heading: b.h, scale: b.scale, colors: b.colors, pat: b.pat });
+      // stood on the ground (pavements are raised), worked out once per figure
+      if (b.y === undefined) b.y = this.world.groundHeight(b.x, b.z);
+      F.add(b.kind, b.walk, { x: b.x, y: b.y, z: b.z, heading: b.h, scale: b.scale, colors: b.colors, pat: b.pat });
     }
     F.end();
   }

@@ -2,7 +2,7 @@
 // vertex clustering, coloured per garment region and drawn with instancing.
 // Used for distant AI agents (LOD 2) and the large background crowd.
 import * as THREE from 'three';
-import { Humans, CIV_KINDS } from './humans.js';
+import { Humans, CIV_KINDS, charQuietly } from './humans.js';
 
 const canon = (n) => n.replace(/^mixamorig:?/, '');
 
@@ -148,11 +148,32 @@ function impostorMaterial() {
           else if (part < 2.5) c = iBottom * (0.45 + l * 1.4);
           else if (part < 3.5) c = iShoes * (0.5 + l);
           else if (part < 4.5) c = iHair * (0.6 + l);
-          vColor.rgb = c;
+          // baked occlusion: darker towards the feet, under the arms and chin, and
+          // between the legs, which the far crowd's cast shadows would otherwise give
+          float ao = mix(0.58, 1.0, smoothstep(0.0, 0.75, position.y));
+          ao *= mix(0.7, 1.0, smoothstep(-0.6, 0.4, normal.y));
+          ao *= mix(0.78, 1.0, smoothstep(0.03, 0.09, abs(position.x)) + smoothstep(0.85, 0.95, position.y));
+          vColor.rgb = c * min(ao, 1.0);
         }`);
   };
-  m.customProgramCacheKey = () => 'impostor-v1';
+  m.customProgramCacheKey = () => 'impostor-v2';
   return m;
+}
+
+let BLOB_GEO = null, BLOB_MAT = null;
+function blobGeometry() {
+  if (!BLOB_GEO) { BLOB_GEO = new THREE.PlaneGeometry(0.75, 0.62); BLOB_GEO.rotateX(-Math.PI / 2); }
+  return BLOB_GEO;
+}
+function blobMaterial() {
+  if (BLOB_MAT) return BLOB_MAT;
+  const S = 64, c = document.createElement('canvas'); c.width = c.height = S;
+  const x = c.getContext('2d'), g = x.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+  g.addColorStop(0, 'rgba(0,0,0,0.55)'); g.addColorStop(0.45, 'rgba(0,0,0,0.32)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  x.fillStyle = g; x.fillRect(0, 0, S, S);
+  const t = new THREE.CanvasTexture(c);
+  BLOB_MAT = new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  return BLOB_MAT;
 }
 
 export class FarCrowd {
@@ -176,9 +197,18 @@ export class FarCrowd {
     }
     this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.s = new THREE.Vector3(); this.p = new THREE.Vector3();
     this.up = new THREE.Vector3(0, 1, 0);
+    // a soft contact shadow under each figure (they cast none). Made on the characters' art
+    // stream, like everything the art upgrade adds (three.js draws uuids)
+    this.blobs = charQuietly(() => {
+      const mesh = new THREE.InstancedMesh(blobGeometry(), blobMaterial(), capacity * Object.keys(this.sets).length);
+      mesh.count = 0; mesh.frustumCulled = false; mesh.renderOrder = 1;
+      scene.add(mesh);
+      return mesh;
+    });
+    this.nb = 0;
   }
 
-  begin() { for (const s of Object.values(this.sets)) s.n = 0; }
+  begin() { for (const s of Object.values(this.sets)) s.n = 0; this.nb = 0; }
 
   // o: {x, y, z, heading, scale, bob, colors:{skin,top,bottom,shoes,hair}, pat}
   add(kind, walking, o) {
@@ -190,6 +220,11 @@ export class FarCrowd {
     this.s.setScalar(o.scale || 1);
     this.m.compose(this.p, this.q, this.s);
     set.mesh.setMatrixAt(i, this.m);
+    if (this.nb < this.blobs.instanceMatrix.count) {
+      this.p.set(o.x, o.y + 0.025, o.z); this.s.setScalar(o.scale || 1);
+      this.m.compose(this.p, this.q, this.s);
+      this.blobs.setMatrixAt(this.nb++, this.m);
+    }
     const C = o.colors;
     set.attrs.iSkin.setXYZ(i, C.skin.r, C.skin.g, C.skin.b);
     set.attrs.iTop.setXYZ(i, C.top.r, C.top.g, C.top.b);
@@ -200,6 +235,8 @@ export class FarCrowd {
   }
 
   end() {
+    this.blobs.count = this.nb;
+    this.blobs.instanceMatrix.needsUpdate = true;
     for (const s of Object.values(this.sets)) {
       s.mesh.count = s.n;
       s.mesh.instanceMatrix.needsUpdate = true;

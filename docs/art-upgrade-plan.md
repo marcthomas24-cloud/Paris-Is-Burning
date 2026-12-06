@@ -180,11 +180,49 @@ work on phones.
   5 and 6 match for 12 s, and the Level 1 bot run gives the same result.
 - Before and after: `docs/art-upgrade-slice7.jpg`.
 
+## Slice 8: characters (done)
+
+- **CRS kit** (`humans.js`, `crsMaps`). The officer's texture is no longer one recolour with
+  one roughness. Each texel is sorted by colour into armour plate, uniform cloth, black cloth
+  and rubber, webbing straps or metal fittings, and three maps come out of that:
+  - colour: satin charcoal plates with slightly worn edges, the old paint chips turned into
+    pale scuffs; a dark navy uniform; black straps; gunmetal buckles. The sci-fi red stripes
+    are gone.
+  - roughness and metalness per texel (plates have a sheen, cloth is matt, buckles are metal).
+  - a cloth mask, where a tiling weave-and-crease normal map and folds go.
+  - The visor is smoked polycarbonate with a clear coat, and the kit takes the level's sky
+    light (`scene.environment`) instead of the old fixed sky.
+- **Folds** (`FOLDS_GLSL`): creases worked out in the shader from the body's rest-pose
+  position, bunched at the elbows, wrists, knees, ankles and waist, applied as a bump and
+  faded out with distance. On the officer's uniform and on the generated garments (shirt,
+  hoodie, coat; the quilted puffer keeps its quilting).
+- **Headwear and kit** (`src/headwear.js`), in place of the spheres, torus and box:
+  - a beanie with a turned-up ribbed cuff and knit ribs;
+  - a six-panel cap with a button and a curved peak;
+  - a hood with a face opening and a rolled hem, worn up;
+  - a headscarf closed under the chin and spread over the neck, with a soft drape round the
+    neck in place of the old ring;
+  - a scarf wound twice round the neck with a hanging end;
+  - a rounded backpack with a front pocket and a grab handle;
+  - riot shields of curved polycarbonate.
+- **Far crowd** (`impostors.js`): a soft contact shadow under every distant figure, and
+  occlusion baked into its colours (darker towards the feet, under the arms and between the
+  legs). The static background crowd now stands on the ground height, so its figures no
+  longer sink into the raised pavements.
+- Cost: each piece of headwear is one shared geometry: about 1k triangles for a backpack or a
+  neck drape, 2k for a cap, beanie or scarf, 4k for a hood or headscarf (the spheres were
+  about 200). They are drawn only on the near crowd's full figures, a few dozen at a time. One
+  more instanced mesh per far crowd (the shadows). The fold and cloth shading costs a few
+  instructions per pixel.
+- Seeded runs are unchanged. The new textures and geometries are made on a random stream of
+  their own (`charQuietly` in `humans.js`). The caller's stream still gives up the numbers the
+  replaced primitives took (`drawLegacy`). Levels 1, 2, 3, 5 and 6 match for 12 s, and the
+  Level 1 bot run gives the same result.
+- Before and after: `docs/art-upgrade-slice8.jpg`.
+
 ## Next slices (proposed order)
 
-1. **Characters.** Better materials and wrinkle normals on the riot gear. The crowd impostors
-   at distance.
-2. **Effects.** Fire and smoke from flipbook textures with soft particles, embers, and heat
+1. **Effects.** Fire and smoke from flipbook textures with soft particles, embers, and heat
    haze.
 
 ## Asset sourcing

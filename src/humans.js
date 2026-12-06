@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mulberry } from './textures.js';
 
 const FILES = {
   soldier: 'Soldier.glb', michelle: 'Michelle.glb', male: 'rpm_male.glb', xbot: 'Xbot.glb',
@@ -280,6 +281,8 @@ function garmentMaterial(o, garment, bind, T) {
     uQuilt: { value: garment === 'puffer' ? 1 : 0 }, uBind: { value: bind },
     // arm axis (left side, mirrored by |x|) for tracksuit sleeve stripes
     uArmA: { value: armPoint(T, 'LeftArm') }, uArmB: { value: armPoint(T, 'LeftHand') },
+    // fold depth (m): soft cotton creases most, a pressed shirt less, a quilted puffer none
+    uFold: { value: { shirt: 0.004, hoodie: 0.0062, puffer: 0, coat: 0.0048 }[garment] ?? 0.005 },
   };
   mat.userData.U = U;
   mat.onBeforeCompile = (sh) => {
@@ -289,7 +292,10 @@ function garmentMaterial(o, garment, bind, T) {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCharPos = (uBind * vec4(position, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform vec3 uBase, uPA, uPB, uPC, uArmA, uArmB; uniform int uPattern; uniform float uQuilt; varying vec3 vCharPos;`)
+        uniform vec3 uBase, uPA, uPB, uPC, uArmA, uArmB; uniform int uPattern; uniform float uQuilt, uFold; varying vec3 vCharPos;
+        ${FOLDS_GLSL}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        normal = foldNormal(normal, vCharPos, uArmA, uArmB, uFold, vViewPosition, faceDirection);`)
       .replace('#include <map_fragment>', `#include <map_fragment>
         {
           vec3 p = vCharPos; vec3 o = uBase;
@@ -325,7 +331,7 @@ function garmentMaterial(o, garment, bind, T) {
           diffuseColor.rgb *= o;
         }`);
   };
-  mat.customProgramCacheKey = () => 'garment-v2';
+  mat.customProgramCacheKey = () => 'garment-v3';
   return mat;
 }
 
@@ -697,34 +703,205 @@ function patchMaterial(mat, opts) {
   return mat;
 }
 
-// Recolour the Vanguard soldier texture into CRS colours once, on the CPU:
-// cream armour -> dark navy-black plates, olive cloth -> navy uniform,
-// red stripes -> police blue. Luminance is kept so wear, seams and edges stay.
-let CRS_TEX = null;
-function crsTexture(src) {
-  if (CRS_TEX) return CRS_TEX;
+// The CRS kit, made once from the Vanguard soldier's texture, on the CPU. Each texel is
+// sorted into a kind of material by its colour, and three maps come out:
+//  - colour: cream armour -> satin black plates (the paint chips become pale scuffs, the
+//    plate edges a little worn), olive cloth -> dark navy uniform, brown straps -> black
+//    webbing, steel fittings -> gunmetal, red stripes -> plate. Luminance is kept so the
+//    seams, folds and edges of the original painting stay.
+//  - ORM-style map: R cloth (where the weave and folds go), G roughness, B metalness.
+//  - a tiling cloth normal: plain weave over crumpled folds (see patchCRS).
+// The colour texture is made in the caller's random stream exactly as before (three.js
+// draws a uuid for it); the two new textures are made on the characters' art stream.
+const CHAR = mulberry(6007);
+export const drawLegacy = (n) => { for (let i = 0; i < n; i++) Math.random(); };
+export function charQuietly(fn) {
+  const r = Math.random;
+  Math.random = CHAR;
+  try { return fn(); } finally { Math.random = r; }
+}
+let CRS = null;
+function crsMaps(src) {
+  if (CRS) return CRS;
   const img = src.image;
-  const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+  const W = img.width, H = img.height, N = W * H;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
   const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0);
-  const id = ctx.getImageData(0, 0, c.width, c.height), d = id.data;
-  for (let i = 0; i < d.length; i += 4) {
+  const id = ctx.getImageData(0, 0, W, H), d = id.data;
+  const KIND = new Uint8Array(N), LUM = new Float32Array(N), plate = new Float32Array(N);
+  // 1 plate, 2 cloth, 3 metal, 4 strap, 5 black cloth / rubber, 0 other
+  for (let i = 0, j = 0; j < N; i += 4, j++) {
     const r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255;
     const mx = Math.max(r, g, b), mn = Math.min(r, g, b), dl = mx - mn;
     let h = 0;
     if (dl > 1e-4) { if (mx === r) h = ((g - b) / dl) % 6; else if (mx === g) h = (b - r) / dl + 2; else h = (r - g) / dl + 4; h /= 6; if (h < 0) h += 1; }
-    const sat = mx ? dl / mx : 0, val = mx, lum = 0.3 * r + 0.59 * g + 0.11 * b;
-    let o;
-    if (val > 0.42 && sat < 0.55 && h > 0.02 && h < 0.17) o = [0.10 + lum * 0.16, 0.12 + lum * 0.19, 0.17 + lum * 0.27]; // armour plates
-    else if (h > 0.13 && h < 0.33 && sat > 0.1) o = [0.08 + lum * 0.35, 0.11 + lum * 0.45, 0.2 + lum * 0.8]; // cloth -> navy
-    else if ((h < 0.04 || h > 0.95) && sat > 0.5) o = [0.15, 0.28, 0.62]; // stripes -> blue
-    else o = [r * 0.62, g * 0.66, b * 0.78];
-    d[i] = Math.min(255, o[0] * 255); d[i + 1] = Math.min(255, o[1] * 255); d[i + 2] = Math.min(255, o[2] * 255);
+    const sat = mx ? dl / mx : 0, val = mx;
+    LUM[j] = 0.3 * r + 0.59 * g + 0.11 * b;
+    let k = 0;
+    if ((val > 0.42 && sat < 0.55 && h > 0.02 && h < 0.17) || ((h < 0.04 || h > 0.95) && sat > 0.5)) k = 1;
+    else if (h > 0.13 && h < 0.33 && sat > 0.1) k = 2;
+    else if (h > 0.42 && h < 0.66 && sat > 0.08 && sat < 0.5 && val > 0.25) k = 3;
+    else if (h >= 0.02 && h < 0.13 && sat > 0.25 && val > 0.12 && val < 0.5) k = 4;
+    else if (val < 0.25) k = 5;
+    KIND[j] = k; plate[j] = k === 1 ? 1 : 0;
+  }
+  // how much plate surrounds each texel: chips inside a plate, and the plate's edges
+  const blur = (a, R) => {
+    const t = new Float32Array(N), o = new Float32Array(N), n = 2 * R + 1;
+    for (let y = 0; y < H; y++) { let s = 0; for (let x = -R; x <= R; x++) s += a[y * W + Math.min(W - 1, Math.max(0, x))]; for (let x = 0; x < W; x++) { t[y * W + x] = s / n; s += a[y * W + Math.min(W - 1, x + R + 1)] - a[y * W + Math.max(0, x - R)]; } }
+    for (let x = 0; x < W; x++) { let s = 0; for (let y = -R; y <= R; y++) s += t[Math.min(H - 1, Math.max(0, y)) * W + x]; for (let y = 0; y < H; y++) { o[y * W + x] = s / n; s += t[Math.min(H - 1, y + R + 1) * W + x] - t[Math.max(0, y - R) * W + x]; } }
+    return o;
+  };
+  const near = blur(plate, 4);
+  const oc = document.createElement('canvas'); oc.width = W; oc.height = H;
+  const octx = oc.getContext('2d'), od = octx.createImageData(W, H), o = od.data;
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  for (let i = 0, j = 0; j < N; i += 4, j++) {
+    const l = LUM[j], k = KIND[j], pb = near[j];
+    let col, rough, metal = 0, cloth = 0;
+    if (k === 1) {
+      const t = clamp(l / 0.72, 0.7, 1.2);
+      col = [0.22 * t, 0.235 * t, 0.275 * t];
+      const edge = clamp((0.85 - pb) / 0.35, 0, 1) * 0.45; // worn plate edges
+      col = col.map((v, q) => v + ([0.36, 0.365, 0.38][q] - v) * edge);
+      rough = 0.48 + edge * 0.2;
+    } else if (pb > 0.55 && k !== 2 && k !== 3) { // a chip in the paint: a pale scuff in the plastic
+      const t = 0.85 + l * 0.6;
+      col = [0.33 * t, 0.335 * t, 0.345 * t]; rough = 0.72;
+    } else if (k === 2) {
+      const t = clamp(0.5 + l * 1.9, 0.6, 1.35);
+      col = [0.16 * t, 0.2 * t, 0.33 * t]; rough = 0.9; cloth = 1;
+    } else if (k === 3) {
+      const t = 0.55 + l;
+      col = [0.34 * t, 0.35 * t, 0.37 * t]; rough = 0.36; metal = 0.85;
+    } else if (k === 4) {
+      const t = 0.75 + l;
+      col = [0.11 * t, 0.112 * t, 0.122 * t]; rough = 0.8; cloth = 0.55;
+    } else if (k === 5) {
+      const t = clamp(0.7 + l * 2.2, 0.7, 1.3);
+      col = [0.115 * t, 0.125 * t, 0.165 * t]; rough = 0.86; cloth = 0.75;
+    } else {
+      const g = (d[i] + d[i + 1] + d[i + 2]) / 765;
+      col = [g * 0.45, g * 0.47, g * 0.52]; rough = 0.6;
+    }
+    d[i] = clamp(col[0], 0, 1) * 255; d[i + 1] = clamp(col[1], 0, 1) * 255; d[i + 2] = clamp(col[2], 0, 1) * 255;
+    o[i] = cloth * 255; o[i + 1] = rough * 255; o[i + 2] = metal * 255; o[i + 3] = 255;
+  }
+  ctx.putImageData(id, 0, 0);
+  octx.putImageData(od, 0, 0);
+  const map = new THREE.CanvasTexture(c);
+  map.flipY = src.flipY; map.colorSpace = THREE.SRGBColorSpace; map.wrapS = src.wrapS; map.wrapT = src.wrapT; map.anisotropy = 4;
+  CRS = charQuietly(() => {
+    const orm = new THREE.CanvasTexture(oc);
+    orm.flipY = src.flipY; orm.wrapS = src.wrapS; orm.wrapT = src.wrapT; orm.anisotropy = 4;
+    return { map, orm, clothN: clothNormal() };
+  });
+  return CRS;
+}
+
+// Tiling cloth relief: a plain weave over crumpled folds (ridged, periodic value noise).
+// Seeded from the characters' art stream; call inside charQuietly.
+function clothNormal() {
+  const S = 256, H = new Float32Array(S * S);
+  const lat = (n) => { const a = new Float32Array(n * n); for (let i = 0; i < a.length; i++) a[i] = Math.random(); return a; };
+  const octs = [[4, lat(4), 1], [8, lat(8), 0.5], [16, lat(16), 0.25]];
+  const sm = (t) => t * t * (3 - 2 * t);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    let h = 0;
+    for (const [n, L, a] of octs) {
+      const fx = x / S * n, fy = y / S * n, ix = Math.floor(fx), iy = Math.floor(fy), tx = sm(fx - ix), ty = sm(fy - iy);
+      const v = (i, j) => L[((iy + j) % n) * n + ((ix + i) % n)];
+      const nv = (v(0, 0) * (1 - tx) + v(1, 0) * tx) * (1 - ty) + (v(0, 1) * (1 - tx) + v(1, 1) * tx) * ty;
+      h += (1 - Math.abs(nv * 2 - 1)) * a; // ridges: creases
+    }
+    const wv = Math.sin(x / S * Math.PI * 2 * 48) * Math.sin(y / S * Math.PI * 2 * 48);
+    H[y * S + x] = h * 1.0 + wv * 0.06;
+  }
+  const c = document.createElement('canvas'); c.width = c.height = S;
+  const ctx = c.getContext('2d'), id = ctx.createImageData(S, S), d = id.data;
+  const k = 3.2;
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const hx = H[y * S + (x + 1) % S] - H[y * S + (x + S - 1) % S];
+    const hy = H[((y + 1) % S) * S + x] - H[((y + S - 1) % S) * S + x];
+    let nx = -hx * k, ny = -hy * k, nz = 1;
+    const L = Math.hypot(nx, ny, nz); nx /= L; ny /= L; nz /= L;
+    const i = (y * S + x) * 4;
+    d[i] = (nx * 0.5 + 0.5) * 255; d[i + 1] = (ny * 0.5 + 0.5) * 255; d[i + 2] = (nz * 0.5 + 0.5) * 255; d[i + 3] = 255;
   }
   ctx.putImageData(id, 0, 0);
   const t = new THREE.CanvasTexture(c);
-  t.flipY = src.flipY; t.colorSpace = THREE.SRGBColorSpace; t.wrapS = src.wrapS; t.wrapT = src.wrapT; t.anisotropy = 4;
-  CRS_TEX = t;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
   return t;
+}
+
+// Folds in clothing, worked out in the fragment shader from the character-space position
+// (bind pose, metres): rings round the sleeves bunched at the elbow and wrist, round the
+// legs at the knee and ankle, and round the waist, warped so they don't read as stripes.
+// Applied as a bump (screen-space derivatives), faded out where the folds get too fine for
+// the pixel to show them. uArmA/uArmB: the left shoulder and hand (sleeves mirror by |x|).
+const FOLDS_GLSL = `
+  float foldH(vec3 p, vec3 armA, vec3 armB) {
+    vec3 q = vec3(abs(p.x), p.y, p.z);
+    vec3 ax = armB - armA; float L = length(ax); ax /= L;
+    float t = dot(q - armA, ax);
+    float arm = smoothstep(0.02, 0.07, t) * step(length(q - armA - ax * t), 0.16);
+    float leg = 1.0 - smoothstep(0.86, 0.95, p.y);
+    float warp = sin(p.x * 31.0 + p.z * 23.0) * 0.6 + sin(p.y * 17.0 - p.z * 37.0) * 0.5 + sin((p.x + p.y) * 53.0) * 0.25;
+    float s = mix(p.y, t, arm);
+    float f = sin(s * 62.0 + warp * 2.4);
+    f = f + 0.35 * sin(s * 124.0 + warp * 3.1 + 1.3);
+    float e;
+    if (arm > 0.5) {
+      float u = t / L;
+      e = 0.3 + exp(-pow((u - 0.5) / 0.09, 2.0)) * 1.1 + exp(-pow((u - 0.93) / 0.06, 2.0)) * 0.8;
+    } else {
+      e = 0.22 + leg * (exp(-pow((p.y - 0.5) / 0.07, 2.0)) * 1.0 + exp(-pow((p.y - 0.14) / 0.06, 2.0)) * 0.9)
+        + exp(-pow((p.y - 1.0) / 0.05, 2.0)) * 0.8 + exp(-pow((p.y - 1.33) / 0.05, 2.0)) * 0.35 * smoothstep(0.08, 0.16, q.x);
+    }
+    return f * e;
+  }
+  vec3 foldNormal(vec3 n, vec3 p, vec3 armA, vec3 armB, float amp, vec3 viewPos, float faceDir) {
+    if (amp <= 0.0) return n;
+    float h = foldH(p, armA, armB);
+    float fade = 1.0 - smoothstep(0.008, 0.02, length(fwidth(p))); // folds ~ 10 cm apart
+    h *= amp * fade;
+    vec3 sp = -viewPos;
+    vec3 sx = dFdx(sp), sy = dFdy(sp);
+    vec3 r1 = cross(sy, n), r2 = cross(n, sx);
+    float det = dot(sx, r1) * faceDir;
+    vec3 g = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2);
+    return normalize(abs(det) * n - g);
+  }
+`;
+
+// CRS officer: per-texel roughness and metalness, the cloth weave and folds on the cloth.
+function patchCRS(m, maps, bind, T) {
+  m.map = maps.map;
+  m.color.set(0xffffff);
+  m.roughnessMap = maps.orm; m.metalnessMap = maps.orm;
+  m.roughness = 1; m.metalness = 1;
+  m.envMap = null; // the level's sky light (scene.environment)
+  const U = {
+    uClothN: { value: maps.clothN }, uBind: { value: bind },
+    uArmA: { value: armPoint(T, 'LeftArm') }, uArmB: { value: armPoint(T, 'LeftHand') },
+  };
+  m.userData.U = U;
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, U);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform mat4 uBind; varying vec3 vCharPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCharPos = (uBind * vec4(position, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform sampler2D uClothN; uniform vec3 uArmA, uArmB; varying vec3 vCharPos;
+        ${FOLDS_GLSL}`)
+      .replace('#include <normal_fragment_maps>', `float clothM = texture2D(roughnessMap, vRoughnessMapUv).r;
+        ${THREE.ShaderChunk.normal_fragment_maps.replace('mapN.xy *= normalScale;', `mapN.xy *= normalScale;
+          vec3 dN = texture2D(uClothN, vNormalMapUv * 9.0).xyz * 2.0 - 1.0;
+          mapN.xy += dN.xy * clothM * 0.75;`)}
+        normal = foldNormal(normal, vCharPos, uArmA, uArmB, clothM * 0.0055, vViewPosition, faceDirection);`);
+  };
+  m.customProgramCacheKey = () => 'crs-v1';
 }
 
 // ------------------------------------------------------------------ build
@@ -781,12 +958,11 @@ export function createHuman(kind, outfit, extra = {}) {
     const bindM = o.name === tplMain.name && kind !== 'soldier' ? restFrame(tplMain).L.clone() : o.matrixWorld.clone();
     if (kind === 'soldier') {
       if (/visor/i.test(n)) {
-        o.material = new THREE.MeshStandardMaterial({ color: 0x0b0e12, roughness: 0.05, metalness: 0.9, envMap: Humans.envMap, envMapIntensity: 1.6, transparent: true, opacity: 0.88 });
+        // smoked polycarbonate: dark, glassy, a strong reflection at a glancing angle
+        o.material = new THREE.MeshPhysicalMaterial({ color: 0x07090c, roughness: 0.06, metalness: 0, ior: 1.58, specularIntensity: 1, clearcoat: 1, clearcoatRoughness: 0.03, transparent: true, opacity: 0.9 });
         rig.meshes.push(o); return;
       }
-      m.map = crsTexture(m.map);
-      m.color.set(0xffffff);
-      m.roughness = 0.5; m.metalness = 0.05; m.envMapIntensity = 0.25;
+      patchCRS(m, crsMaps(m.map), bindM, T);
     } else if (kind === 'michelle') {
       patchMaterial(m, { mode: 1, rules: 2, c0: outfit.pants, c1: outfit.topBase ?? 0x000000, c2: outfit.accent, c3: outfit.skinMul, bind: bindM, pattern: outfit.pattern, pa: outfit.pa, pb: outfit.pb, pc: outfit.pc, patY0: 0.95, patY1: 1.42, patW: 0.06 });
     } else if (kind === 'male') {

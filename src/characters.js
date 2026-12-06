@@ -1,7 +1,8 @@
 // Articulated procedural humanoids + layered procedural animation.
 import * as THREE from 'three';
 import * as T from './textures.js';
-import { Humans, createHuman, updateHuman } from './humans.js';
+import { Humans, createHuman, updateHuman, charQuietly, drawLegacy } from './humans.js';
+import { headwearGeometries, shieldGeometry } from './headwear.js';
 import { isolateRender } from './seed.js';
 
 const matCache = new Map();
@@ -56,7 +57,9 @@ function initShared(world) {
     banner: new THREE.PlaneGeometry(2.3, 0.62),
     baton: (() => { const g = new THREE.CylinderGeometry(0.018, 0.022, 0.62, 8); g.translate(0, -0.26, 0); return g; })(),
     batonHandle: (() => { const g = new THREE.CylinderGeometry(0.012, 0.012, 0.14, 6); g.rotateZ(Math.PI / 2); g.translate(0.06, -0.12, 0); return g; })(),
-    shield: (() => { const g = new THREE.BoxGeometry(0.56, 1.0, 0.02); return g; })(),
+    // curved polycarbonate (headwear.js), built on the characters' art stream; the caller's
+    // stream still gives up the one uuid the old flat slab took
+    shield: (() => { const g = charQuietly(shieldGeometry); drawLegacy(4); return g; })(),
     ring: (() => { const g = new THREE.PlaneGeometry(1.4, 1.4); g.rotateX(-Math.PI / 2); g.translate(0, 0.03, 0); return g; })(),
     bottle: (() => { const g = new THREE.CylinderGeometry(0.035, 0.04, 0.22, 8); g.translate(0, 0.0, 0); return g; })(),
     rag: (() => { const g = new THREE.BoxGeometry(0.03, 0.08, 0.03); g.translate(0, 0.14, 0); return g; })(),
@@ -368,17 +371,16 @@ function hairGeo() {
     short: sphere(0.104, Math.PI * 0.52, 0.94, 0.98, 1.06, 0.022, -0.012),
     buzz: sphere(0.1, Math.PI * 0.47, 0.93, 0.95, 1.04, 0.028, -0.008),
     curly: (() => { const g = new THREE.IcosahedronGeometry(0.115, 2); g.scale(0.95, 0.85, 1.05); g.translate(0, 0.04, -0.015); return g; })(),
-    cap: sphere(0.108, Math.PI * 0.5, 0.96, 0.9, 1.06, 0.032, -0.006),
-    brim: (() => { const g = new THREE.CylinderGeometry(0.1, 0.1, 0.012, 16, 1, false, -Math.PI * 0.5, Math.PI); g.translate(0, 0.035, 0.07); return g; })(),
-    beanie: sphere(0.112, Math.PI * 0.56, 0.97, 1.08, 1.06, 0.02, -0.01),
     balaclava: (() => { const g = new THREE.SphereGeometry(0.109, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.4); g.scale(0.97, 1.02, 1.08); g.translate(0, 0.03, -0.008); return g; })(),
     balaclavaBack: (() => { const g = new THREE.SphereGeometry(0.107, 18, 10, Math.PI * 0.6, Math.PI * 0.8, Math.PI * 0.35, Math.PI * 0.55); g.scale(0.98, 1.05, 1.08); return g; })(),
-    hood: (() => { const g = new THREE.SphereGeometry(0.135, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.66); g.scale(1, 1.05, 1.12); g.translate(0, 0.0, -0.035); return g; })(),
     mask: (() => { const g = new THREE.SphereGeometry(0.1, 16, 8, -Math.PI * 0.42, Math.PI * 0.84, Math.PI * 0.52, Math.PI * 0.3); g.scale(1.0, 1.05, 1.08); return g; })(),
-    scarf: (() => { const g = new THREE.TorusGeometry(0.075, 0.03, 8, 18); g.rotateX(Math.PI / 2); g.scale(1.05, 1, 1.1); return g; })(),
-    pack: (() => { const g = new THREE.BoxGeometry(0.3, 0.38, 0.15, 2, 2, 1); const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const z = p.getZ(i); p.setZ(i, z * (1 - Math.abs(p.getY(i)) * 0.6)); } g.computeVertexNormals(); return g; })(),
     patch: new THREE.PlaneGeometry(0.26, 0.08),
+    // cap, peak, beanie, hood, scarf and pack: shaped in headwear.js on the characters' art
+    // stream. The six primitives they replace each took a uuid (four draws) from the
+    // caller's stream, which still gives those up.
+    ...charQuietly(headwearGeometries),
   };
+  drawLegacy(24);
   return HG;
 }
 const fabric = (hex, rough = 0.95) => colMat(hex, { roughness: rough });
@@ -401,17 +403,17 @@ function buildSkinned(outfit, kind) {
     const rbBody = /^rb_/.test(rig.kind);
     const add = (geo, mat, parent, cast = true) => { const m = new THREE.Mesh(geo, mat); m.castShadow = cast; parent.add(m); rig.meshes.push(m); return m; };
     if (!female) {
-      if (outfit.hood) { const h = add(H.hood, fabric(outfit.topColor), rig.head); if (rbBody) { h.rotation.x = -0.45; h.position.set(0, 0.012, -0.02); } }
+      if (outfit.hood) { const h = add(H.hood, fabric(outfit.topColor), rig.head); if (rbBody) { h.rotation.x = -0.12; h.position.set(0, 0.006, -0.02); } }
       else if (outfit.hat === 'cap') { add(H.cap, fabric(outfit.hatColor, 0.8), rig.head); add(H.brim, fabric(outfit.hatColor, 0.8), rig.head); }
       else if (outfit.hat === 'beanie') add(H.beanie, fabric(outfit.hatColor), rig.head);
       else if (outfit.hairStyle !== 'none' && !rbBody) add(H[outfit.hairStyle] || H.short, M.hair[outfit.hairIdx], rig.head);
     } else {
       if (outfit.hat === 'cap') { const k = rbBody ? 1.04 : 1.12; const c = add(H.cap, fabric(outfit.hatColor, 0.8), rig.head); c.scale.setScalar(k); const b = add(H.brim, fabric(outfit.hatColor, 0.8), rig.head); b.scale.setScalar(k); }
-      else if (outfit.hood) { const h = add(H.hood, fabric(0x111214), rig.head); h.scale.setScalar(1.15); if (rbBody) { h.rotation.x = -0.62; h.position.set(0, 0.03, -0.05); } }
+      else if (outfit.hood) { const h = add(H.hood, fabric(0x111214), rig.head); h.scale.setScalar(1.12); if (rbBody) { h.rotation.x = -0.12; h.position.set(0, 0.012, -0.03); } } // room for her hair
       else if (outfit.headscarf) {
-        const h = add(H.hood, fabric(outfit.headscarf), rig.head); h.scale.set(1.2, 1.18, 1.18);
-        if (rbBody) { h.rotation.x = -0.62; h.position.set(0, 0.03, -0.05); }
-        const d = add(H.scarf, fabric(outfit.headscarf), rig.chest); d.position.set(0, 0.17, 0.0); d.scale.set(1.35, 1.6, 1.35);
+        const h = add(H.headscarf, fabric(outfit.headscarf), rig.head); h.scale.setScalar(1.08);
+        if (rbBody) { h.rotation.x = -0.1; h.position.set(0, 0.01, -0.025); }
+        const d = add(H.cowl, fabric(outfit.headscarf), rig.chest); d.position.set(0, 0.17, 0.0);
       }
     }
     if (outfit.mask !== 'none') {
