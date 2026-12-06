@@ -258,6 +258,13 @@ work on phones.
   are made on a stream of their own (`fxQuietly`). Levels 1, 2, 3, 5 and 6 match for 12 s, and
   the Level 1 bot run gives the same result.
 - Before and after: `docs/art-upgrade-slice9.jpg`.
+- Follow-up, thicker smoke columns: a column's puffs start 10% larger and spread to about 1.5
+  times their old width, start a little more opaque (0.9, was 0.82) and reach full density
+  slightly lower (1.5 s, was 1.8 s). In the shader they hold together as a fuller body that
+  erodes less as it spreads (flagged per particle in `iAux.w`, which only fire used, for its
+  embers). Other smoke (street haze, blasts, tear gas) is unchanged. Particle counts and random
+  draws are unchanged; the replays and the bot run still match. Before and after:
+  `docs/art-upgrade-smoke-columns.jpg`.
 
 ## Next slices
 

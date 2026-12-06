@@ -248,7 +248,10 @@ const FRAG_SMOKE = `${FRAG_COMMON}
     float n = texture2D(uNoise, vLp * 0.65 + vec2(seed * 5.3, seed * 2.1 - age * 0.035)).r * 0.6
             + texture2D(uNoise, vLp * 1.7 + vec2(seed * 3.1, -age * 0.07)).g * 0.4;
     float dens = t.r * (0.15 + 1.7 * n);
-    float er = k * 0.25;
+    // column puffs (vAux.w) hold together: a fuller, less eroded body
+    float body = vAux.w;
+    dens = mix(dens, t.r * (0.55 + 1.1 * n), body * 0.85);
+    float er = k * mix(0.25, 0.16, body);
     float m = smoothstep(er, er + 0.45, dens);
     // relief lit by the sun (wrapped, smoke scatters) and by fire from below
     vec2 nxy = t.gb * 2.0 - 1.0;
@@ -267,6 +270,7 @@ const FRAG_SMOKE = `${FRAG_COMMON}
 class ParticleSystem {
   constructor(scene, max, additive, tex) {
     this.max = max;
+    this.additive = additive;
     const base = new THREE.PlaneGeometry(1, 1);
     const geo = new THREE.InstancedBufferGeometry();
     geo.index = base.index;
@@ -354,7 +358,7 @@ class ParticleSystem {
       // wind carries embers too, so their streaks follow the drift
       const wk = wind ? (q.windK ?? 1) * Math.min(1, 0.3 + q.pos.y * 0.12) : 0;
       this.vel[n * 3] = q.vel.x + (wind ? wind.x * wk : 0); this.vel[n * 3 + 1] = q.vel.y; this.vel[n * 3 + 2] = q.vel.z + (wind ? wind.z * wk : 0);
-      this.aux[n * 4] = k; this.aux[n * 4 + 1] = q.age; this.aux[n * 4 + 2] = q.seed; this.aux[n * 4 + 3] = q.buoy && q.frame === 3 ? 1 : 0;
+      this.aux[n * 4] = k; this.aux[n * 4 + 1] = q.age; this.aux[n * 4 + 2] = q.seed; this.aux[n * 4 + 3] = this.additive ? (q.buoy && q.frame === 3 ? 1 : 0) : (q.body || 0); // fire: ember; smoke: column body
       n++;
     }
     this.geo.instanceCount = n;
@@ -599,8 +603,8 @@ export class Effects {
         const sc = (s.scale || 1) * big * (lead > 1 ? 1.2 : 1);
         const rate = s.rate * k * (1 + 0.5 * (lead - 1));
         // tall dark column: thin over the flames (fading in through its first metres), then
-        // dense, expanding and greying as it rises
-        if (Math.random() < 0.15 * rate) this.smoke.spawn({ pos: s.pos.clone().add(new THREE.Vector3(R(-0.5, 0.5), 0, R(-0.5, 0.5))), vel: new THREE.Vector3(R(-0.3, 0.3), R(2.2, 3.2), R(-0.3, 0.3)), size: R(2.0, 2.8) * sc, grow: 6 / (1 + (big - 1) * 0.5), life: R(11, 16), alpha: 0.82, color: C(0.035, 0.032, 0.03), color2: C(0.2, 0.19, 0.185), colorK: 1.1, drag: 0.12, buoy: 0.05, windK: 1.5, glow: 1.4, glowT: 1.6, fadeIn: 1.8, fadeCurve: 'late', pri: d > FX.smokeThin ? 0 : 1 });
+        // dense, widening and greying as it rises
+        if (Math.random() < 0.15 * rate) this.smoke.spawn({ pos: s.pos.clone().add(new THREE.Vector3(R(-0.5, 0.5), 0, R(-0.5, 0.5))), vel: new THREE.Vector3(R(-0.3, 0.3), R(2.2, 3.2), R(-0.3, 0.3)), size: R(2.0, 2.8) * sc * 1.1, grow: 8.1 / (1 + (big - 1) * 0.5), life: R(11, 16), alpha: 0.9, color: C(0.035, 0.032, 0.03), color2: C(0.2, 0.19, 0.185), colorK: 1.1, drag: 0.12, buoy: 0.05, windK: 1.5, glow: 1.4, glowT: 1.6, fadeIn: 1.5, fadeCurve: 'late', body: 1, pri: d > FX.smokeThin ? 0 : 1 });
         // low haze rolling downwind through the street
         if (d < 45 && Math.random() < 0.025 * s.rate) this.smoke.spawn({ pos: s.pos.clone().add(new THREE.Vector3(R(-2, 2), R(-0.6, 0.6), R(-2, 2))), vel: new THREE.Vector3(R(-0.3, 0.3), 0.05, R(-0.3, 0.3)), size: R(5, 8), grow: 1.6, life: R(12, 16), alpha: 0.11, color: C(0.24, 0.23, 0.22), drag: 0.1, windK: 1.0, fadeIn: 3, pri: 0 });
       }
