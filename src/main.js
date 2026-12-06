@@ -2,7 +2,7 @@
 import { SEED, isolateRender } from './seed.js'; // first: seeds Math.random when ?seed=N is given
 import * as THREE from 'three';
 import { World, quietly, artQuietly } from './world.js';
-import { Effects } from './effects.js';
+import { Effects, FXU } from './effects.js';
 import { VehicleFires } from './burn.js';
 import { Audio, BOULEVARD_SIREN_LANES } from './audio.js';
 import { Crowd } from './crowd.js';
@@ -117,7 +117,7 @@ class Game {
     this.devStage = q.has('dev') && q.has('stage') ? (Number.isNaN(+q.get('stage')) ? q.get('stage') : +q.get('stage')) : null;
     this.campaign = new CampaignUI(this);
     this._syncLevelMenu();
-    this.post = artQuietly(() => new Post(this.renderer, this.scene, this.camera)); // (its render targets draw uuids)
+    this.post = artQuietly(() => new Post(this.renderer, this.scene, this.camera, this.effects)); // (its render targets draw uuids)
     this._syncAO();
     this.audio._randomCrowdPos = () => this.crowd.randomCrowdPos();
     this.cameraRig.reset(this.player);
@@ -323,6 +323,7 @@ class Game {
     for (const k of ['road', 'roadPlain', 'cobble']) this.world.materials[k].envMapIntensity = L.puddleEnv;
     this.effects.fireLightMul = L.fireLight;
     this.effects.smoke.mat.uniforms.uTint.value.setRGB(...L.smokeTint);
+    FXU.sunW.copy(this.sunOffset).normalize(); // the smoke's relief is lit from the sun
   }
 
   // the title screen follows the campaign: where the next level is, and PLAY / CONTINUE into it

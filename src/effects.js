@@ -1,67 +1,269 @@
 // Billboard particle systems (instanced quads), fire lights, embers, debris,
 // projectiles, explosions and firework mortars.
+//
+// The particles draw in a pass of their own after the scene (post.js), so they can read the
+// scene's depth: smoke and flame fade out where they meet the street, a wall or a car instead
+// of cutting a hard line through it. Flames are tongues eaten away by rising noise, hot at the
+// core and breaking into wisps as they age; smoke puffs carry a baked relief, lit by the sun
+// and from below by the fires, and dissolve as they spread; sparks stretch into streaks along
+// their motion. post.js adds the heat shimmer above the nearest fires.
 import * as THREE from 'three';
+import { mulberry } from './textures.js';
+
+// The objects this file adds (the noise texture, the particles' own scene) draw their uuids
+// from a stream of their own, so seeded runs replay exactly as before.
+const FXQ = mulberry(7351);
+function fxQuietly(fn) {
+  const r = Math.random;
+  Math.random = FXQ;
+  try { return fn(); } finally { Math.random = r; }
+}
+
+// Uniforms shared by both particle materials and the heat shimmer. post.js fills in the depth
+// texture and the screen size each frame; main.js points sunW at the level's sun.
+export const FXU = {
+  tDepth: { value: null },
+  uDepthP: { value: new THREE.Vector4(0.1, 1000, 0, 1) }, // near, far, soft edges on, unused
+  uRes: { value: new THREE.Vector2(1, 1) },
+  uNoise: { value: null },
+  uSunV: { value: new THREE.Vector3(0, 1, 0) },           // sun direction in view space
+  uLights: { value: Array.from({ length: 7 }, () => new THREE.Vector4()) }, // fire and flash lights: xyz, intensity
+  uLightC: { value: Array.from({ length: 7 }, () => new THREE.Color()) },
+  sunW: new THREE.Vector3(-30, 70, -38).normalize(),
+};
 
 // ---------------------------------------------------------------- textures
 function canvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; }
+const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-// 2x2 atlas of cloudy smoke puffs built from many soft blobs (layered density)
+// periodic value noise summed over octaves, values 0..1 on an N x N grid that tiles
+function tileFbm(N, rnd, octaves = [[4, 0.5], [8, 0.27], [16, 0.15], [32, 0.08]]) {
+  const out = new Float32Array(N * N);
+  for (const [cells, amp] of octaves) {
+    const g = new Float32Array(cells * cells).map(() => rnd());
+    const s = N / cells;
+    for (let y = 0; y < N; y++) {
+      const fy = y / s, y0 = Math.floor(fy), ty = fy - y0, sy = ty * ty * (3 - 2 * ty);
+      const r0 = (y0 % cells) * cells, r1 = ((y0 + 1) % cells) * cells;
+      for (let x = 0; x < N; x++) {
+        const fx = x / s, x0 = Math.floor(fx), tx = fx - x0, sx = tx * tx * (3 - 2 * tx);
+        const c0 = x0 % cells, c1 = (x0 + 1) % cells;
+        const a = g[r0 + c0] + (g[r0 + c1] - g[r0 + c0]) * sx;
+        const b = g[r1 + c0] + (g[r1 + c1] - g[r1 + c0]) * sx;
+        out[y * N + x] += (a + (b - a) * sy) * amp;
+      }
+    }
+  }
+  return out;
+}
+
+// Tiling noise for the flames' turbulence, the smoke's churn and the heat shimmer: two
+// independent fields in R and G.
+function noiseTexture() {
+  const N = 128, a = tileFbm(N, mulberry(31)), b = tileFbm(N, mulberry(57));
+  const data = new Uint8Array(N * N * 4);
+  for (let i = 0; i < N * N; i++) { data[i * 4] = Math.min(255, a[i] * 255); data[i * 4 + 1] = Math.min(255, b[i] * 255); data[i * 4 + 2] = 128; data[i * 4 + 3] = 255; }
+  const t = new THREE.DataTexture(data, N, N, THREE.RGBAFormat);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
+  t.needsUpdate = true;
+  return t;
+}
+
+// 2x2 atlas of smoke puffs, 256 px a cell. Each puff is a union of spheres (billows on
+// billows); R holds its density, G and B the slope of its relief for lighting.
 function smokeAtlas() {
-  const S = 256, H = 128;
+  const S = 512, H = 256;
   const [c, ctx] = canvas(S, S);
-  let seed = 11;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const img = ctx.createImageData(S, S), D = img.data;
+  const rnd = mulberry(11);
+  const detail = tileFbm(H, mulberry(13), [[8, 0.5], [16, 0.3], [32, 0.2]]);
   for (let k = 0; k < 4; k++) {
     const ox = (k % 2) * H, oy = Math.floor(k / 2) * H;
-    ctx.save(); ctx.beginPath(); ctx.rect(ox, oy, H, H); ctx.clip();
-    for (let i = 0; i < 70; i++) {
-      const a = rnd() * 6.28, r = Math.pow(rnd(), 0.7) * 34;
-      const x = ox + 64 + Math.cos(a) * r, y = oy + 64 + Math.sin(a) * r * 0.9;
-      const rad = 10 + rnd() * 26 * (1 - r / 50);
-      const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
-      const al = 0.1 + rnd() * 0.14;
-      g.addColorStop(0, `rgba(255,255,255,${al})`); g.addColorStop(0.6, `rgba(255,255,255,${al * 0.5})`); g.addColorStop(1, 'rgba(255,255,255,0)');
-      ctx.fillStyle = g; ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+    const h = new Float32Array(H * H), soft = new Float32Array(H * H);
+    const blobs = [[128, 132, 58]];
+    for (let i = 0; i < 30; i++) {
+      const a = rnd() * 6.28, r = Math.pow(rnd(), 0.6) * 62;
+      blobs.push([128 + Math.cos(a) * r, 128 + Math.sin(a) * r * 0.85, (16 + rnd() * 30) * (1 - r / 95)]);
     }
-    // soften the outer edge
-    const fade = ctx.createRadialGradient(ox + 64, oy + 64, 30, ox + 64, oy + 64, 64);
-    fade.addColorStop(0, 'rgba(0,0,0,0)'); fade.addColorStop(1, 'rgba(0,0,0,1)');
-    ctx.globalCompositeOperation = 'destination-out'; ctx.fillStyle = fade; ctx.fillRect(ox, oy, H, H);
-    ctx.restore(); ctx.globalCompositeOperation = 'source-over';
+    for (const [bx, by, br] of blobs) {
+      for (let y = Math.max(0, Math.floor(by - br)); y < Math.min(H, Math.ceil(by + br)); y++) {
+        for (let x = Math.max(0, Math.floor(bx - br)); x < Math.min(H, Math.ceil(bx + br)); x++) {
+          const q = 1 - ((x - bx) ** 2 + (y - by) ** 2) / (br * br);
+          if (q > 0) { const v = br * Math.sqrt(q); if (v > h[y * H + x]) h[y * H + x] = v; soft[y * H + x] += br * q * q / 28; }
+        }
+      }
+    }
+    // small-scale lumps on the surface, and a soft rim so no puff shows its square
+    for (let y = 0; y < H; y++) for (let x = 0; x < H; x++) {
+      const i = y * H + x, rr = Math.hypot(x - 128, y - 128);
+      const dn = detail[((y + k * 61) % H) * H + ((x + k * 97) % H)];
+      h[i] = h[i] * (1 - smooth(96, 124, rr)) + (h[i] > 0 ? dn * 9 : 0);
+      soft[i] = Math.min(1, soft[i] * (0.7 + 0.6 * dn)) * (1 - smooth(90, 122, rr));
+    }
+    for (let y = 0; y < H; y++) for (let x = 0; x < H; x++) {
+      const i = y * H + x;
+      const hx = h[y * H + Math.min(H - 1, x + 1)] - h[y * H + Math.max(0, x - 1)];
+      const hy = h[Math.min(H - 1, y + 1) * H + x] - h[Math.max(0, y - 1) * H + x];
+      // texture v runs up the canvas, so the canvas's +y slope is the puff's downward one
+      let nx = -hx * 0.5, ny = hy * 0.5, nz = 4;
+      const l = Math.hypot(nx, ny, nz); nx /= l; ny /= l;
+      const dens = soft[i]; // thick in the middle, thinning smoothly to nothing at the rim
+      const o = ((oy + y) * S + ox + x) * 4;
+      D[o] = dens * 255; D[o + 1] = (nx * 0.5 + 0.5) * 255; D[o + 2] = (ny * 0.5 + 0.5) * 255; D[o + 3] = 255;
+    }
   }
+  ctx.putImageData(img, 0, 0);
   const t = new THREE.CanvasTexture(c); t.needsUpdate = true; return t;
 }
 
+// 2x2 atlas: three flame tongues and a round glow (sparks, flashes, distant fires).
+// R is the flame's density, G its hot core.
 function fireAtlas() {
-  const S = 256, H = 128;
+  const S = 512, H = 256;
   const [c, ctx] = canvas(S, S);
-  let seed = 5;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const img = ctx.createImageData(S, S), D = img.data;
+  const rnd = mulberry(5);
+  const detail = tileFbm(H, mulberry(7), [[4, 0.5], [8, 0.3], [16, 0.2]]);
   for (let k = 0; k < 4; k++) {
     const ox = (k % 2) * H, oy = Math.floor(k / 2) * H;
-    ctx.save(); ctx.beginPath(); ctx.rect(ox, oy, H, H); ctx.clip();
-    if (k === 3) {
-      // round glow (sparks / flash)
-      const g = ctx.createRadialGradient(ox + 64, oy + 64, 0, ox + 64, oy + 64, 62);
-      g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.25, 'rgba(255,255,255,0.6)'); g.addColorStop(1, 'rgba(255,255,255,0)');
-      ctx.fillStyle = g; ctx.fillRect(ox, oy, H, H);
-    } else {
-      // flame tongue: tall teardrop of blobs
-      for (let i = 0; i < 40; i++) {
-        const tY = rnd();
-        const x = ox + 64 + (rnd() - 0.5) * 40 * (1 - tY * 0.7), y = oy + 110 - tY * 90;
-        const rad = (22 - tY * 16) * (0.6 + rnd() * 0.6);
-        const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
-        g.addColorStop(0, 'rgba(255,255,255,0.35)'); g.addColorStop(1, 'rgba(255,255,255,0)');
-        ctx.fillStyle = g; ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+    const ph = rnd() * 6.28, bend = 0.1 + rnd() * 0.1, fat = 0.42 + rnd() * 0.1;
+    for (let y = 0; y < H; y++) for (let x = 0; x < H; x++) {
+      const u = (x - 128) / 128, v = 1 - y / H;
+      let dens, core;
+      if (k === 3) {
+        const r = Math.hypot(u, v * 2 - 1);
+        dens = Math.exp(-r * r * 6) * (1 - smooth(0.85, 1, r));
+        core = Math.exp(-r * r * 28);
+      } else {
+        const s = Math.max(0, Math.min(1, (v - 0.04) / 0.92));
+        const w = fat * 2 * Math.pow(s, 0.35) * Math.pow(1 - s, 0.7) + 1e-3;
+        const uu = u - bend * s * s * Math.sin(s * 4 + ph);
+        const n = detail[((y + k * 83) % H) * H + ((x + k * 41) % H)];
+        const e = Math.abs(uu) / w;
+        dens = Math.pow(Math.max(0, 1 - e * e), 0.6) * smooth(0, 0.1, s) * (0.8 + 0.3 * n);
+        const e2 = Math.abs(uu) / (w * 0.55);
+        core = Math.max(0, 1 - e2 * e2) * Math.pow(1 - s, 1.3) * smooth(0, 0.14, s);
       }
+      const o = ((oy + y) * S + ox + x) * 4;
+      D[o] = Math.min(1, dens) * 255; D[o + 1] = Math.min(1, core) * 255; D[o + 2] = 0; D[o + 3] = 255;
     }
-    ctx.restore();
   }
+  ctx.putImageData(img, 0, 0);
   const t = new THREE.CanvasTexture(c); t.needsUpdate = true; return t;
 }
 
 // ---------------------------------------------------------------- particles
+const VERT = (fire) => `
+  attribute vec3 iOff; attribute vec4 iCol; attribute vec3 iSz; attribute vec3 iVel; attribute vec4 iAux;
+  varying vec2 vUv; varying vec2 vLp; varying vec4 vCol; varying float vFog; varying float vNear;
+  varying vec4 vAux; varying float vZ; varying vec2 vRot; varying vec3 vGlow; varying float vF; varying float vSpark;
+  uniform float fogDensity; uniform vec4 uLights[7]; uniform vec3 uLightC[7];
+  void main(){
+    float f = iSz.z; vF = f; vSpark = 0.0;
+    // frame f is cell f of the 2x2 atlas, counted from its top left (the canvas is flipped: v runs up)
+    vUv = uv * 0.5 + vec2(mod(f, 2.0), 1.0 - floor(f / 2.0)) * 0.5;
+    vLp = uv; vCol = iCol; vAux = iAux;
+    vec4 mv = modelViewMatrix * vec4(iOff, 1.0);
+    float ang = iSz.y;
+    ${fire ? 'if (f < 2.5) ang = sin(iSz.y) * 0.22; // flames stand upright, swaying a little' : ''}
+    float c = cos(ang), s = sin(ang); vRot = vec2(c, s);
+    vec2 p = vec2(position.x*c - position.y*s, position.x*s + position.y*c) * iSz.x;
+    ${fire ? `
+    // sparks and embers: streaks along their motion on screen (about 1/20 s of travel)
+    if (f > 2.5 && iSz.x < 0.2) {
+      vec2 sv = (modelViewMatrix * vec4(iVel, 0.0)).xy;
+      float L = length(sv);
+      float len = max(iSz.x, L * 0.05);
+      vec2 dir = L > 1e-4 ? sv / L : vec2(0.0, 1.0);
+      p = dir * position.y * len + vec2(dir.y, -dir.x) * position.x * iSz.x * 0.8; // (same winding as the quad)
+      vSpark = 1.0;
+    }` : ''}
+    mv.xy += p;
+    float d = -mv.z; vZ = d;
+    vFog = 1.0 - exp(-fogDensity*fogDensity*d*d);
+    // fade billboards that are about to fill the screen (overdraw + clipping)
+    vNear = smoothstep(0.6, 2.5 + iSz.x * 0.25, d);
+    vec3 gl = vec3(0.0);
+    ${fire ? '' : `// light from the fires and blasts nearby, strongest close to them
+    for (int i = 0; i < 7; i++) { vec3 dd = iOff - uLights[i].xyz; gl += uLightC[i] * (uLights[i].w / (1.0 + dot(dd, dd) * 0.3)); }`}
+    vGlow = gl;
+    gl_Position = projectionMatrix * mv;
+  }`;
+
+const FRAG_COMMON = `
+  #include <packing>
+  uniform sampler2D map; uniform sampler2D uNoise; uniform vec3 fogColor; uniform vec3 uTint;
+  uniform sampler2D tDepth; uniform vec4 uDepthP; uniform vec2 uRes; uniform vec3 uSunV; uniform float uSoft;
+  varying vec2 vUv; varying vec2 vLp; varying vec4 vCol; varying float vFog; varying float vNear;
+  varying vec4 vAux; varying float vZ; varying vec2 vRot; varying vec3 vGlow; varying float vF; varying float vSpark;
+  // soft edges: fade out where the billboard comes close to the scene behind it
+  float softFade(){
+    if (uDepthP.z < 0.5) return 1.0;
+    float dz = texture2D(tDepth, gl_FragCoord.xy / uRes).x;
+    float sz = -perspectiveDepthToViewZ(dz, uDepthP.x, uDepthP.y);
+    return clamp((sz - vZ) / uSoft, 0.0, 1.0);
+  }`;
+
+const FRAG_FIRE = `${FRAG_COMMON}
+  void main(){
+    vec4 t = texture2D(map, vUv);
+    float k = vAux.x, age = vAux.y, seed = vAux.z;
+    float soft = softFade();
+    vec3 rgb; float occ = 0.0;
+    if (vF < 2.5) {
+      // flame tongue: its shape eaten away by noise rising through it, more as it ages
+      vec2 w = vLp + (texture2D(uNoise, vLp * 0.9 + vec2(seed * 5.1, -age * 0.6)).rg - 0.5) * 0.35; // warped, so it licks
+      float n1 = texture2D(uNoise, w * vec2(2.6, 0.9) + vec2(seed * 7.13, -age * 1.3)).r;
+      float n2 = texture2D(uNoise, w * vec2(5.2, 1.9) + vec2(seed * 3.71, -age * 2.6)).g;
+      float turb = clamp((n1 * 0.62 + n2 * 0.38 - 0.5) * 2.4 + 0.5, 0.0, 1.0);
+      // carved harder towards the top, so tongues split off and burn away as they rise
+      float e = t.r - (1.0 - turb) * (0.3 + 0.95 * vLp.y) - k * 0.3 - abs(vLp.x - 0.5) * vLp.y * 0.9;
+      float m = smoothstep(0.0, 0.2, e);
+      // its own palette (linear light), dimming as the particle's colour cools: red rim,
+      // orange body, yellow-white core
+      float tmp = clamp(vCol.g / 0.72, 0.0, 1.0) * vCol.r;
+      vec3 col = mix(vec3(0.6, 0.06, 0.0), vec3(1.0, 0.24, 0.015), smoothstep(0.02, 0.3, e)) * tmp;
+      col = mix(col, vec3(1.0, 0.6, 0.18) * 1.5, smoothstep(0.3, 0.7, e) * t.g * (1.0 - k) * (1.0 - k));
+      float a = vCol.a * vNear * soft;
+      rgb = col * m * a;
+      occ = m * a * 0.45; // dense flame hides part of what is behind it, so it reads as fire, not a glow
+    } else {
+      float a = vCol.a * t.r * vNear * soft;
+      // embers flicker as they tumble
+      if (vAux.w > 0.5) a *= 0.6 + 0.4 * sin(age * 21.0 + seed * 40.0);
+      rgb = vSpark > 0.5 ? vCol.rgb * a * 1.8 + vec3(1.0, 0.8, 0.5) * t.g * a * 0.6 // a streak: hot core, bright enough to bloom
+        : vCol.rgb * a * a * 1.6 + vec3(1.0, 0.9, 0.7) * t.g * a * 0.4;
+    }
+    rgb *= 1.0 - vFog * 0.7;
+    if (max(rgb.r, max(rgb.g, rgb.b)) < 0.002) discard;
+    gl_FragColor = vec4(rgb, occ); // premultiplied: glows and sparks (occ 0) simply add
+  }`;
+
+const FRAG_SMOKE = `${FRAG_COMMON}
+  void main(){
+    vec4 t = texture2D(map, vUv);
+    float k = vAux.x, age = vAux.y, seed = vAux.z;
+    // the puff churns slowly and thins from its edges inward as it spreads
+    float n = texture2D(uNoise, vLp * 0.65 + vec2(seed * 5.3, seed * 2.1 - age * 0.035)).r * 0.6
+            + texture2D(uNoise, vLp * 1.7 + vec2(seed * 3.1, -age * 0.07)).g * 0.4;
+    float dens = t.r * (0.15 + 1.7 * n);
+    float er = k * 0.25;
+    float m = smoothstep(er, er + 0.45, dens);
+    // relief lit by the sun (wrapped, smoke scatters) and by fire from below
+    vec2 nxy = t.gb * 2.0 - 1.0;
+    nxy = vec2(nxy.x * vRot.x - nxy.y * vRot.y, nxy.x * vRot.y + nxy.y * vRot.x);
+    vec3 N = normalize(vec3(nxy * 1.6, 0.6));
+    float diff = dot(N, uSunV) * 0.5 + 0.5;
+    float lit = mix(0.58, 1.2, diff);
+    float under = clamp(0.55 - N.y * 0.9, 0.0, 1.0);
+    vec3 col = vCol.rgb * lit * uTint + vGlow * (0.25 + 0.75 * under) * (1.0 - k * 0.6);
+    float a = vCol.a * m * min(1.0, t.r * 2.2) * vNear * softFade();
+    col = mix(col, fogColor, vFog * 0.6);
+    if (a < 0.003) discard;
+    gl_FragColor = vec4(col, a);
+  }`;
+
 class ParticleSystem {
   constructor(scene, max, additive, tex) {
     this.max = max;
@@ -73,48 +275,23 @@ class ParticleSystem {
     this.off = new Float32Array(max * 3);
     this.col = new Float32Array(max * 4);
     this.sz = new Float32Array(max * 3); // size, rotation, frame
-    geo.setAttribute('iOff', new THREE.InstancedBufferAttribute(this.off, 3).setUsage(THREE.DynamicDrawUsage));
-    geo.setAttribute('iCol', new THREE.InstancedBufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage));
-    geo.setAttribute('iSz', new THREE.InstancedBufferAttribute(this.sz, 3).setUsage(THREE.DynamicDrawUsage));
+    this.vel = new Float32Array(max * 3);
+    this.aux = new Float32Array(max * 4); // life fraction, age, seed, ember
+    const A = (k, arr, n) => geo.setAttribute(k, new THREE.InstancedBufferAttribute(arr, n).setUsage(THREE.DynamicDrawUsage));
+    A('iOff', this.off, 3); A('iCol', this.col, 4); A('iSz', this.sz, 3); A('iVel', this.vel, 3); A('iAux', this.aux, 4);
     geo.instanceCount = 0;
     this.geo = geo;
     const mat = new THREE.ShaderMaterial({
-      uniforms: { map: { value: tex }, fogColor: { value: new THREE.Color() }, fogDensity: { value: 0 }, sunDir: { value: new THREE.Vector3(-0.4, 0.8, -0.4) }, uTint: { value: new THREE.Color(1, 1, 1) } },
-      vertexShader: `
-        attribute vec3 iOff; attribute vec4 iCol; attribute vec3 iSz;
-        varying vec2 vUv; varying vec4 vCol; varying float vFog; varying float vNear;
-        uniform float fogDensity;
-        void main(){
-          float f = iSz.z;
-          vUv = uv * 0.5 + vec2(mod(f, 2.0), floor(f / 2.0)) * 0.5;
-          vCol = iCol;
-          vec4 mv = modelViewMatrix * vec4(iOff, 1.0);
-          float c = cos(iSz.y), s = sin(iSz.y);
-          vec2 p = vec2(position.x*c - position.y*s, position.x*s + position.y*c) * iSz.x;
-          mv.xy += p;
-          float d = -mv.z;
-          vFog = 1.0 - exp(-fogDensity*fogDensity*d*d);
-          // fade billboards that are about to fill the screen (overdraw + clipping)
-          vNear = smoothstep(0.6, 2.5 + iSz.x * 0.25, d);
-          gl_Position = projectionMatrix * mv;
-        }`,
-      fragmentShader: `
-        uniform sampler2D map; uniform vec3 fogColor; uniform vec3 uTint;
-        varying vec2 vUv; varying vec4 vCol; varying float vFog; varying float vNear;
-        void main(){
-          vec4 t = texture2D(map, vUv);
-          ${additive
-    ? `vec4 c = vec4(vCol.rgb, vCol.a * t.a * vNear);
-          c.rgb *= c.a * 1.6; c.rgb *= (1.0 - vFog * 0.7);`
-    : `// fake self-shadowing: puffs are lit from above, darker underneath
-          float lit = mix(0.72, 1.12, fract(vUv.y * 2.0));
-          vec4 c = vec4(vCol.rgb * lit * uTint, vCol.a * t.a * vNear); // uTint: ambient level of the lighting preset
-          c.rgb = mix(c.rgb, fogColor, vFog * 0.6);`}
-          if (c.a < 0.003) discard;
-          gl_FragColor = c;
-        }`,
+      uniforms: {
+        map: { value: tex }, fogColor: { value: new THREE.Color() }, fogDensity: { value: 0 }, uTint: { value: new THREE.Color(1, 1, 1) },
+        uSoft: { value: additive ? 0.35 : 1.4 },
+        tDepth: FXU.tDepth, uDepthP: FXU.uDepthP, uRes: FXU.uRes, uNoise: FXU.uNoise, uSunV: FXU.uSunV, uLights: FXU.uLights, uLightC: FXU.uLightC,
+      },
+      vertexShader: VERT(additive),
+      fragmentShader: additive ? FRAG_FIRE : FRAG_SMOKE,
       transparent: true, depthWrite: false,
-      blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+      blending: additive ? THREE.CustomBlending : THREE.NormalBlending,
+      blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     });
     this.mat = mat;
     this.mesh = new THREE.Mesh(geo, mat);
@@ -125,11 +302,13 @@ class ParticleSystem {
     // priority of new particles (0 distant / ambient, 1 normal, 2 never evicted for a lower one)
     this.pri = 1;
     this.evicted = 0; this.dropped = 0;
+    this.serial = 0; // each particle's noise offset (not Math.random: seeded runs replay exactly)
   }
   spawn(o) {
     const pri = o.pri ?? this.pri;
     if (this.p.length >= this.max) this._evict(pri);
     const q = { age: 0, rot: Math.random() * 6.28, spin: (Math.random() - 0.5) * 0.8, drag: 0.5, grow: 1, frame: o.frame ?? Math.floor(Math.random() * 3.99), ...o, pri, pos: o.pos.clone(), vel: o.vel ? o.vel.clone() : new THREE.Vector3() };
+    q.seed = this.serial = (this.serial + 0.6180339887) % 1;
     if (this.p.length >= this.max) { this.dropped++; return q; } // everything left outranks it
     this.p.push(q);
     return q;
@@ -168,14 +347,18 @@ class ParticleSystem {
       const fadeIn = Math.min(1, q.age / (q.fadeIn || 0.08));
       const a = q.alpha * fadeIn * (q.fadeCurve === 'late' ? 1 - k * k : 1 - k);
       tc.copy(q.color); if (q.color2) tc.lerp(q.color2, Math.min(1, k * (q.colorK || 1)));
-      if (q.glow) { const gl = q.glow * Math.max(0, 1 - q.age / (q.glowT || 1.5)); tc.r += gl * 0.55; tc.g += gl * 0.22; tc.b += gl * 0.05; }
+      if (q.glow) { const gl = q.glow * Math.max(0, 1 - q.age / (q.glowT || 1.5)); tc.r += gl * 0.42; tc.g += gl * 0.11; tc.b += gl * 0.015; }
       this.off[n * 3] = q.pos.x; this.off[n * 3 + 1] = q.pos.y; this.off[n * 3 + 2] = q.pos.z;
       this.col[n * 4] = tc.r; this.col[n * 4 + 1] = tc.g; this.col[n * 4 + 2] = tc.b; this.col[n * 4 + 3] = a;
       this.sz[n * 3] = size; this.sz[n * 3 + 1] = q.rot; this.sz[n * 3 + 2] = q.frame;
+      // wind carries embers too, so their streaks follow the drift
+      const wk = wind ? (q.windK ?? 1) * Math.min(1, 0.3 + q.pos.y * 0.12) : 0;
+      this.vel[n * 3] = q.vel.x + (wind ? wind.x * wk : 0); this.vel[n * 3 + 1] = q.vel.y; this.vel[n * 3 + 2] = q.vel.z + (wind ? wind.z * wk : 0);
+      this.aux[n * 4] = k; this.aux[n * 4 + 1] = q.age; this.aux[n * 4 + 2] = q.seed; this.aux[n * 4 + 3] = q.buoy && q.frame === 3 ? 1 : 0;
       n++;
     }
     this.geo.instanceCount = n;
-    for (const k of ['iOff', 'iCol', 'iSz']) { const at = this.geo.attributes[k]; at.needsUpdate = true; at.updateRanges && (at.clearUpdateRanges(), at.addUpdateRange(0, n * at.itemSize)); }
+    for (const k of ['iOff', 'iCol', 'iSz', 'iVel', 'iAux']) { const at = this.geo.attributes[k]; at.needsUpdate = true; at.updateRanges && (at.clearUpdateRanges(), at.addUpdateRange(0, n * at.itemSize)); }
   }
   clear() { this.p.length = 0; }
 }
@@ -202,8 +385,10 @@ const clamp01 = (v) => Math.max(0, Math.min(1, v));
 export class Effects {
   constructor(scene, world, audio) {
     this.scene = scene; this.world = world; this.audio = audio;
-    this.smoke = new ParticleSystem(scene, FX.smokeMax, false, smokeAtlas());
-    this.fire = new ParticleSystem(scene, FX.fireMax, true, fireAtlas());
+    // the particles' own scene, drawn after the main one (post.js) so they can read its depth
+    this.fxScene = fxQuietly(() => { FXU.uNoise.value = noiseTexture(); return new THREE.Scene(); });
+    this.smoke = new ParticleSystem(this.fxScene, FX.smokeMax, false, smokeAtlas());
+    this.fire = new ParticleSystem(this.fxScene, FX.fireMax, true, fireAtlas());
     this.stats = { near: 0, mid: 0, far: 0, columns: 0, merged: 0 }; // last emission step (__fireBudget)
     this.heat = 0;     // fire around the camera: drives the shared ember field
     this.heatT = 0;
@@ -413,8 +598,9 @@ export class Effects {
         const big = 1 / Math.sqrt(k), lead = d > FX.smokeMerge ? (s._mk || 1) : 1;
         const sc = (s.scale || 1) * big * (lead > 1 ? 1.2 : 1);
         const rate = s.rate * k * (1 + 0.5 * (lead - 1));
-        // tall dark column: dense near the source, expanding and greying as it rises
-        if (Math.random() < 0.15 * rate) this.smoke.spawn({ pos: s.pos.clone().add(new THREE.Vector3(R(-0.5, 0.5), 0, R(-0.5, 0.5))), vel: new THREE.Vector3(R(-0.3, 0.3), R(2.2, 3.2), R(-0.3, 0.3)), size: R(2.0, 2.8) * sc, grow: 6 / (1 + (big - 1) * 0.5), life: R(11, 16), alpha: 0.82, color: C(0.035, 0.032, 0.03), color2: C(0.2, 0.19, 0.185), colorK: 1.1, drag: 0.12, buoy: 0.05, windK: 1.5, glow: 1.4, glowT: 1.6, fadeIn: 0.6, fadeCurve: 'late', pri: d > FX.smokeThin ? 0 : 1 });
+        // tall dark column: thin over the flames (fading in through its first metres), then
+        // dense, expanding and greying as it rises
+        if (Math.random() < 0.15 * rate) this.smoke.spawn({ pos: s.pos.clone().add(new THREE.Vector3(R(-0.5, 0.5), 0, R(-0.5, 0.5))), vel: new THREE.Vector3(R(-0.3, 0.3), R(2.2, 3.2), R(-0.3, 0.3)), size: R(2.0, 2.8) * sc, grow: 6 / (1 + (big - 1) * 0.5), life: R(11, 16), alpha: 0.82, color: C(0.035, 0.032, 0.03), color2: C(0.2, 0.19, 0.185), colorK: 1.1, drag: 0.12, buoy: 0.05, windK: 1.5, glow: 1.4, glowT: 1.6, fadeIn: 1.8, fadeCurve: 'late', pri: d > FX.smokeThin ? 0 : 1 });
         // low haze rolling downwind through the street
         if (d < 45 && Math.random() < 0.025 * s.rate) this.smoke.spawn({ pos: s.pos.clone().add(new THREE.Vector3(R(-2, 2), R(-0.6, 0.6), R(-2, 2))), vel: new THREE.Vector3(R(-0.3, 0.3), 0.05, R(-0.3, 0.3)), size: R(5, 8), grow: 1.6, life: R(12, 16), alpha: 0.11, color: C(0.24, 0.23, 0.22), drag: 0.1, windK: 1.0, fadeIn: 3, pri: 0 });
       }
@@ -459,6 +645,11 @@ export class Effects {
       if (l.t < l.life) { l.t += dt; const k = 1 - l.t / l.life; l.light.intensity = l.intensity * k * (l.flicker ? 0.8 + Math.random() * 0.4 : 1); }
       else l.light.intensity = 0;
     }
+    // the same lights glow on the smoke
+    [...this.fireLights, ...this.lights.map((l) => l.light)].forEach((L, i) => {
+      FXU.uLights.value[i].set(L.position.x, L.position.y, L.position.z, Math.min(0.1, L.intensity * 0.008));
+      FXU.uLightC.value[i].copy(L.color);
+    });
 
     // mortars
     for (let i = this.tracers.length - 1; i >= 0; i--) {

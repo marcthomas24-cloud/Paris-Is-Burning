@@ -1,4 +1,5 @@
-// Cinematic post-processing: half-resolution bloom for fire and lights, a
+// Cinematic post-processing: the scene and its particles (soft-edged against its depth), heat
+// shimmer over the nearest fires, half-resolution bloom for fire and lights, a
 // filmic colour grade (cool shadows, warm highlights, restrained saturation),
 // then tone mapping, vignette and fine film grain.
 import * as THREE from 'three';
@@ -8,6 +9,8 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
+import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
+import { FXU } from './effects.js';
 
 // Ambient occlusion (GTAO): contact shading where walls meet the street, under balconies and
 // cars, between people. Worked out at half resolution, then denoised and blended into the HDR
@@ -36,6 +39,107 @@ class GameAO extends GTAOPass {
     this._hidden.length = 0;
   }
   setSize(w, h) { super.setSize(Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2))); }
+}
+
+// The scene, then the particles (effects.js) into the same image. Drawn second, the particles
+// can read the scene's depth, resolved from the multisampled buffer between the two renders:
+// smoke and flame fade where they meet a surface instead of cutting through it.
+class SceneFXPass extends RenderPass {
+  constructor(scene, camera, fxScene, soft) { super(scene, camera); this.fxScene = fxScene; this.soft = soft; }
+  render(renderer, writeBuffer, readBuffer, dt, mask) {
+    super.render(renderer, writeBuffer, readBuffer, dt, mask);
+    if (!this.fxScene) return;
+    const cam = this.camera;
+    FXU.tDepth.value = this.soft ? readBuffer.depthTexture : null;
+    FXU.uDepthP.value.set(cam.near, cam.far, this.soft ? 1 : 0, 1);
+    FXU.uRes.value.set(readBuffer.width, readBuffer.height);
+    FXU.uSunV.value.copy(FXU.sunW).transformDirection(cam.matrixWorldInverse);
+    const ac = renderer.autoClear;
+    renderer.autoClear = false;
+    renderer.setRenderTarget(this.renderToScreen ? null : readBuffer);
+    renderer.render(this.fxScene, cam);
+    renderer.autoClear = ac;
+  }
+}
+
+// Heat shimmer: the picture wavers in a rising column above each of the nearest fires (up to
+// six), only where the scene lies behind the heat. Off when no fire is close enough to show it.
+const HAZE_N = 6;
+const HazeShader = {
+  uniforms: {
+    tDiffuse: { value: null }, tDepth: { value: null }, uNoise: FXU.uNoise, uTime: { value: 0 }, uAspect: { value: 1 },
+    uCam: { value: new THREE.Vector2(0.1, 1000) },
+    uF: { value: Array.from({ length: HAZE_N }, () => new THREE.Vector4()) }, // centre (uv), radius (uv height), view depth
+    uK: { value: new Array(HAZE_N).fill(0) },
+  },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+  fragmentShader: `
+    #include <packing>
+    uniform sampler2D tDiffuse; uniform sampler2D tDepth; uniform sampler2D uNoise;
+    uniform float uTime; uniform float uAspect; uniform vec2 uCam;
+    uniform vec4 uF[${HAZE_N}]; uniform float uK[${HAZE_N}];
+    varying vec2 vUv;
+    void main(){
+      float sz = -perspectiveDepthToViewZ(texture2D(tDepth, vUv).x, uCam.x, uCam.y);
+      vec2 off = vec2(0.0);
+      for (int i = 0; i < ${HAZE_N}; i++) {
+        if (uK[i] <= 0.0) continue;
+        vec4 F = uF[i];
+        vec2 d = (vUv - F.xy) * vec2(uAspect, 1.0) / F.z;  // in fire radii, upward = +y
+        float w = 1.0 + max(d.y, 0.0) * 0.3;                 // the column widens as it rises
+        float m = smoothstep(-0.5, 0.4, d.y) * smoothstep(4.0, 1.2, d.y) * smoothstep(1.0, 0.35, abs(d.x) / w);
+        m *= smoothstep(F.w - 1.2, F.w - 0.2, sz);           // only behind the heat
+        if (m <= 0.0) continue;
+        vec2 q = vec2(d.x * 0.22, d.y * 0.16 - uTime * 0.55) + float(i) * 0.37;
+        vec2 n = vec2(texture2D(uNoise, q).r, texture2D(uNoise, q * 1.9 + 0.5).g) - 0.5;
+        off += n * m * uK[i] * F.z;
+      }
+      gl_FragColor = texture2D(tDiffuse, vUv + off * vec2(0.05 / uAspect, 0.05));
+    }`,
+};
+class HazePass extends Pass {
+  constructor(camera, fx) {
+    super();
+    this.camera = camera; this.fx = fx;
+    this.material = new THREE.ShaderMaterial({ ...HazeShader, depthTest: false, depthWrite: false }); // (one pass: its uniforms are its own)
+    this.quad = new FullScreenQuad(this.material);
+    this._v = new THREE.Vector3(); this._list = [];
+  }
+  // the nearest fires in front of the camera, strongest first; false when there are none
+  prepare(time) {
+    const cam = this.camera, U = this.material.uniforms, v = this._v, list = this._list;
+    list.length = 0;
+    const add = (pos, h, r, k) => {
+      const d = cam.position.distanceTo(pos);
+      if (d > 32 || k <= 0) return;
+      v.set(pos.x, pos.y + h, pos.z).applyMatrix4(cam.matrixWorldInverse);
+      const z = -v.z;
+      if (z < 0.5) return;
+      v.applyMatrix4(cam.projectionMatrix);
+      if (Math.abs(v.x) > 1.6 || v.y > 1.4 || v.y < -2.5) return;
+      list.push([v.x * 0.5 + 0.5, v.y * 0.5 + 0.5, r * cam.projectionMatrix.elements[5] * 0.5 / z, z, k * Math.min(1, (32 - d) / 10)]);
+    };
+    for (const f of this.fx.world.fires) { const s = f.scale * (f.boost || 1); add(f.pos, 0.9 * s, 0.75 * s, Math.min(1.4, s)); }
+    for (const f of this.fx.flames) { const k = 1 - f.t / f.life; add(f.pos, 1.1, f.radius * 0.45, 1.2 * k); }
+    if (!list.length) return false;
+    list.sort((a, b) => b[4] - a[4]);
+    for (let i = 0; i < HAZE_N; i++) {
+      const e = list[i];
+      if (e) { U.uF.value[i].set(e[0], e[1], e[2], e[3]); U.uK.value[i] = e[4]; } else U.uK.value[i] = 0;
+    }
+    U.uTime.value = time;
+    U.uAspect.value = cam.aspect;
+    U.uCam.value.set(cam.near, cam.far);
+    return true;
+  }
+  render(renderer, writeBuffer, readBuffer) {
+    const U = this.material.uniforms;
+    U.tDiffuse.value = readBuffer.texture;
+    U.tDepth.value = readBuffer.depthTexture;
+    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
+    this.quad.render(renderer);
+  }
+  dispose() { this.material.dispose(); this.quad.dispose(); }
 }
 
 const GradeShader = {
@@ -85,13 +189,19 @@ const FinishShader = {
 };
 
 export class Post {
-  constructor(renderer, scene, camera) {
+  constructor(renderer, scene, camera, fx = null) {
     this.renderer = renderer;
     const size = renderer.getSize(new THREE.Vector2());
     const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 2 });
+    // the scene's depth, for the particles' soft edges and the heat shimmer. Read while the
+    // particles draw, it must not be the buffer they draw into: only safe multisampled.
+    const soft = !!fx && renderer.capabilities.maxSamples > 0;
+    if (soft) rt.depthTexture = new THREE.DepthTexture(size.x, size.y);
     this.composer = new EffectComposer(renderer, rt);
     this.composer.setPixelRatio(renderer.getPixelRatio());
-    this.composer.addPass(new RenderPass(scene, camera));
+    this.composer.addPass(new SceneFXPass(scene, camera, fx && fx.fxScene, soft));
+    this.haze = soft ? new HazePass(camera, fx) : null;
+    if (this.haze) this.composer.addPass(this.haze);
     this.ao = new GameAO(scene, camera, Math.floor(size.x / 2), Math.floor(size.y / 2), undefined, { radius: 2.2, distanceExponent: 1.5, thickness: 2.5, scale: 1.7, samples: 12 }, { samples: 12, rings: 2, radius: 6 });
     this.ao.blendIntensity = 1;
     this.composer.addPass(this.ao);
@@ -112,6 +222,7 @@ export class Post {
     this.grade.uniforms.uSmoke.value = smoke;
     this.finish.uniforms.uTime.value = time;
     this.finish.uniforms.uHurt.value = hurt;
+    if (this.haze) this.haze.enabled = this.haze.prepare(time);
     this.composer.render(dt);
   }
 }

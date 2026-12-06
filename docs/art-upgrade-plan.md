@@ -220,10 +220,50 @@ work on phones.
   Level 1 bot run gives the same result.
 - Before and after: `docs/art-upgrade-slice8.jpg`.
 
-## Next slices (proposed order)
+## Slice 9: effects (done)
 
-1. **Effects.** Fire and smoke from flipbook textures with soft particles, embers, and heat
-   haze.
+- **Particles in their own pass** (`post.js`, `SceneFXPass`). Smoke and fire now live in a
+  scene of their own (`effects.fxScene`), drawn straight after the main scene into the same
+  image. Between the two renders the scene's depth is resolved from the multisampled buffer
+  into a depth texture, which the particles read: smoke and flame fade where they meet the
+  street, a wall, a car or a barricade, instead of cutting a hard line through it (soft
+  particles). The ambient occlusion pass no longer has to hide the particles.
+- **Flames** (`effects.js`, `FRAG_FIRE`): tongues carved out of a teardrop by two layers of
+  noise rising through them (warped, so they lick), carved harder towards the top so tongues
+  split off and burn away, more as the particle ages. Coloured from their own palette in
+  linear light: a red rim, an orange body and a yellow-white core that fades as the particle
+  cools. Dense flame partly hides what is behind it (premultiplied blending), so fires read as
+  orange flame instead of washing out to a white glow over a bright street. Sparks and the
+  round glows still simply add.
+- **Smoke** (`FRAG_SMOKE`): each puff is a union of spheres baked into the atlas with its
+  relief, lit by the level's sun (wrapped, since smoke scatters) and from below by the fire and
+  blast lights nearby, which also give a column an orange base. Puffs churn, thin from their
+  edges as they spread, and break up into irregular billows. A smoke column fades in over its
+  first metres, so the flames show beneath it.
+- **Sparks and embers**: drawn as streaks along their motion on screen (about 1/20 s of
+  travel, wind included); embers flicker as they drift.
+- **Heat shimmer** (`post.js`, `HazePass`): the picture wavers in a widening, rising column
+  above the six strongest fires within 32 m (burning bins, barricades, cars, petrol pools),
+  only where the scene lies behind the heat. Skipped when no fire is near.
+- Fixed in passing: the atlas cells were read upside down (frame 1 of every flame was the round
+  glow, and sparks drew a flame), and a smoke column's near-source puffs were tinted a light
+  tan that hid the fire.
+- Cost: the particles now draw in a render call of their own after the scene, plus one depth
+  resolve a frame; a full-screen shimmer pass only when a fire is close. The particle
+  shaders take two or three more texture reads per pixel (noise, depth). Textures: a 512²
+  flame atlas and a 512² smoke atlas (were 256²) and a 128² tiling noise, all generated at
+  start-up. Particle counts and budgets are unchanged.
+- Seeded runs are unchanged: every particle still draws the same random numbers, the new noise
+  offsets come from a counter, and the new objects (the noise texture, the particles' scene)
+  are made on a stream of their own (`fxQuietly`). Levels 1, 2, 3, 5 and 6 match for 12 s, and
+  the Level 1 bot run gives the same result.
+- Before and after: `docs/art-upgrade-slice9.jpg`.
+
+## Next slices
+
+All the slices planned at the start are done. Candidates if the upgrade continues:
+shop interiors seen through broken windows, rain and wet-weather variants of the levels,
+and a frame-rate pass on phones and tablets.
 
 ## Asset sourcing
 
