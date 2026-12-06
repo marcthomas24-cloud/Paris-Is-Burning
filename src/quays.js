@@ -471,7 +471,7 @@ class Builder {
     const put = (k, g) => { if (!by.has(k)) by.set(k, []); by.get(k).push(g.index ? g.toNonIndexed() : g); };
     for (const [k, g] of P.parts) put(k, g);
     const B = (k, bw, bh, bd, x, y, z) => { const g = new THREE.BoxGeometry(bw, bh, bd); g.translate(x, y, z); put(k, g); };
-    B('white', P.W + 0.03, 0.12, 5.3, 0, 1.1, -0.05);
+    B('white', P.W + 0.03, 0.12, 4.6, 0, 1.1, -0.2); // clear of the rounded nose and tail
     B('darkMetal', 0.08, 0.08, 4.2, -0.45, P.H + 0.16, -0.7); B('darkMetal', 0.08, 0.08, 4.2, 0.45, P.H + 0.16, -0.7); // the ladder
     for (let z = -2.6; z <= 1.2; z += 0.42) B('metal', 0.9, 0.05, 0.05, 0, P.H + 0.16, z);
     B('metal', P.W + 0.04, 0.9, 1.4, 0, 1.1, -1.9); // the pump locker

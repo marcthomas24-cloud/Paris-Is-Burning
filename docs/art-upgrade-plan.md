@@ -146,13 +146,45 @@ work on phones.
   health (5683 before).
 - Before and after: `docs/art-upgrade-slice6.jpg`.
 
+## Slice 7: vehicles (done)
+
+- `src/vehicles.js` builds every parked car, van, and the moving vans of Levels 3 and 5, from
+  lofted cross-sections instead of an extruded side view:
+  - **Bodywork.** Rounded in plan at the nose and tail (superellipse corners), barrelled down
+    the sides and tucked under, rolling over the shoulders onto a crowned bonnet. The nose and
+    tail are rounded in side view too. Bumper lips and sills are black.
+  - **Wheel arches.** Cut through the body as wells, with a rolled lip round each arch, a black
+    liner inside and a back plate, so the arch reads as a well and not a hole.
+  - **Glasshouse.** A second loft, narrower towards the roof, with flush glass framed in
+    black, body-colour A and C pillars (an estate also gets its quarter windows), a black B
+    pillar and a rounded roof. The glass is dark, with sky reflections at a glancing angle.
+  - **Details laid onto the surface** by casting rays at it, so they follow its curves:
+    headlamps and tail lamps on black surrounds, indicators, a grille with a bright strip,
+    number plates (no longer mirrored on the rear), door shut lines and handles. The vans get
+    the same: framed windscreen and windows, rear door windows and split, rubbing strips.
+  - **Wheels.** Turned tyres with rounded sidewalls, rims with five spokes and a centre cap,
+    set a little inside the arches.
+  - **Paint** is a base coat under a clear coat (`MeshPhysicalMaterial`). A burning car's
+    clear coat goes dull as it chars (`burn.js`).
+  - **Burnt-out shells.** Charred black, the roof, bonnet and boot burnt through to rust,
+    sitting on bare rims.
+- Each shape is built once per type, merged per material and cloned after that. The van
+  liveries (police band, SAMU and fire stripes) are shortened to stay clear of the rounded
+  ends.
+- Cost: about 4.6k to 5k triangles per car or van (the old ones were about 2k). Level 1 has
+  117 vehicles, so about +350k triangles in merged meshes.
+- Seeded runs are unchanged. The new shapes are built on the art stream, and each call draws
+  from the caller's stream exactly as many numbers as the old builder did. A van is still
+  handed over in its old number of parts (merged, padded with empty ones), because Level 3's
+  transfer van and crew van and Level 5's fire engine draw one uuid per part. Levels 1, 2, 3,
+  5 and 6 match for 12 s, and the Level 1 bot run gives the same result.
+- Before and after: `docs/art-upgrade-slice7.jpg`.
+
 ## Next slices (proposed order)
 
-1. **Vehicles.** Rounded car bodies with wheel arches and glass. Optionally CC0 glTF models,
-   each logged in `release-readiness.md`.
-2. **Characters.** Better materials and wrinkle normals on the riot gear. The crowd impostors
+1. **Characters.** Better materials and wrinkle normals on the riot gear. The crowd impostors
    at distance.
-3. **Effects.** Fire and smoke from flipbook textures with soft particles, embers, and heat
+2. **Effects.** Fire and smoke from flipbook textures with soft particles, embers, and heat
    haze.
 
 ## Asset sourcing

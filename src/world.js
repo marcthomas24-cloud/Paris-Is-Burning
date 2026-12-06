@@ -105,6 +105,9 @@ export class World {
   _initMaterials() {
     const m = this.materials;
     const std = (o) => new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, ...o });
+    // vehicle paint: a base coat under a clear coat (art upgrade, slice 7). It replaces standard
+    // materials one for one, so the uuids drawn here don't change
+    const paint = (o) => new THREE.MeshPhysicalMaterial({ roughness: 0.42, metalness: 0.45, clearcoat: 1, clearcoatRoughness: 0.08, ...o });
     // Every three.js object draws Math.random for its uuid. These materials replace older ones
     // one for one (a map and a material each), and everything the art upgrade adds on top is
     // made inside artQuietly(), so the crowd built after the world draws the same numbers.
@@ -142,7 +145,7 @@ export class World {
     m.leaves = std({ color: 0x4a5a32, roughness: 1 });
     m.leaves2 = std({ color: 0x5d6b3a, roughness: 1 });
     m.parisGreen = std({ color: 0x2f4a3a, roughness: 0.6, metalness: 0.3 });
-    m.glass = std({ color: 0x1a2128, roughness: 0.15, metalness: 0.8 });
+    m.glass = std({ color: 0x080b0e, roughness: 0.04, metalness: 0.15 }); // dark, with sky reflections at a glancing angle (slice 7)
     m.tyre = std({ color: 0x141414, roughness: 0.9 });
     m.charred = std({ color: 0x1c1a19, roughness: 1 });
     m.rust = std({ color: 0x4a3426, roughness: 1 });
@@ -152,7 +155,7 @@ export class World {
     m.paper = std({ color: 0xd9d6cc, side: THREE.DoubleSide });
     m.binGreen = std({ color: 0x2d5a3a, roughness: 0.6 });
     m.vanSide = std({ map: T.vanTexture(), roughness: 0.5 });
-    m.vanBody = std({ color: 0xe9ecef, roughness: 0.5 });
+    m.vanBody = paint({ color: 0xe9ecef, roughness: 0.5, metalness: 0.1 });
     m.vanBlue = std({ color: 0x16337a, roughness: 0.5 });
     m.headlight = std({ color: 0xd8dde2, emissive: 0xfff2d0, emissiveIntensity: 0.12, roughness: 0.2, metalness: 0.3 }); // parked: lamps off, glass catches the light
     m.taillight = std({ color: 0x550000, emissive: 0xff1010, emissiveIntensity: 0.5 });
@@ -165,13 +168,13 @@ export class World {
     m.lightB = new THREE.MeshStandardMaterial({ color: 0x0a1a66, emissive: 0x2a5cff, emissiveIntensity: 0 });
     m.lamp = std({ color: 0xfff1cc, emissive: 0xffd9a0, emissiveIntensity: 0.4 });
     m.awnings = [0x7a1d1d, 0x1d4a2d, 0x1b2a4a, 0x6a4a1e].map((c) => std({ color: c, side: THREE.DoubleSide, roughness: 0.85 }));
-    m.cars = [0x8b8f94, 0x1d1f22, 0xe2e2df, 0x3a4a5e, 0x6e1a1a, 0x2f3b33, 0xb5a98e, 0x50555c].map((c) => std({ color: c, roughness: 0.35, metalness: 0.55 }));
+    m.cars = [0x8b8f94, 0x1d1f22, 0xe2e2df, 0x3a4a5e, 0x6e1a1a, 0x2f3b33, 0xb5a98e, 0x50555c].map((c) => paint({ color: c }));
     m.scooter = std({ color: 0x3a8a5a, roughness: 0.4, metalness: 0.4 });
     m.morris = std({ color: 0x2c4a3c, roughness: 0.5, metalness: 0.2 });
     m.poster = std({ map: T.placardTexture('CONCERT\nOLYMPIA', '#e9c46a', '#1d3557') });
     m.metroSign = std({ map: T.placardTexture('M', '#f2c230', '#1a1a1a'), emissive: 0x332200, emissiveIntensity: 0.2 });
     m.ground = std({ color: 0x2b2a28 });
-    m.fireRed = std({ color: 0x8e1414, roughness: 0.4, metalness: 0.3 });
+    m.fireRed = paint({ color: 0x8e1414, roughness: 0.4, metalness: 0.3 });
     m.samuStripe = std({ color: 0xe86a12, roughness: 0.5 });
     m.soot = new THREE.MeshStandardMaterial({ map: T.sootTexture(), transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 });
     // vehicles read their burn state (burn.js); patched here, before anything compiles
@@ -1050,11 +1053,11 @@ export class World {
         g.rotateY(ry); g.translate(x, 0, z);
         this.add('vanSide', g);
       }
-      B('vanBlue', V.W + 0.02, 0.3, 1.0, 0, 0.62, V.f - 0.5);
+      B('vanBlue', V.W + 0.02, 0.3, 0.6, 0, 0.62, V.f - 0.75); // clear of the rounded nose
       B('darkMetal', 1.9, 0.4, 0.3, 0, 0.72, V.f + 0.16); // bull bar
     }
-    if (variant === 'samu') { B('samuStripe', V.W + 0.03, 0.28, 5.3, 0, 1.0, -0.05); B('samuStripe', V.W + 0.03, 0.12, 4.2, 0, 1.6, -0.6); }
-    else if (variant === 'fire') { B('white', V.W + 0.03, 0.1, 5.3, 0, 1.1, -0.05); B('darkMetal', 1.6, 0.12, 4.0, 0, 2.58, -0.8); }
+    if (variant === 'samu') { B('samuStripe', V.W + 0.03, 0.28, 4.6, 0, 1.0, -0.2); B('samuStripe', V.W + 0.03, 0.12, 4.0, 0, 1.6, -0.55); }
+    else if (variant === 'fire') { B('white', V.W + 0.03, 0.1, 4.6, 0, 1.1, -0.2); B('darkMetal', 1.6, 0.12, 4.0, 0, 2.58, -0.8); }
     if (police || variant === 'fire' || variant === 'samu') {
       // roof light bar: two halves that alternate
       for (const [i, sgn] of [[0, -1], [1, 1]]) {

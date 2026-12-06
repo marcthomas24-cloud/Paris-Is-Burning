@@ -107,7 +107,7 @@ export class TransferVan {
     const B = (k, w0, h, d, ox, oy, oz) => { const g = new THREE.BoxGeometry(w0, h, d); g.translate(ox, oy, oz); add(k, g); };
     for (const [m, g] of P.parts) add(m, g);
     for (const s of [-1, 1]) { const g = new THREE.PlaneGeometry(3.3, 1.24); g.rotateY(s * Math.PI / 2); g.translate(s * (P.W / 2 + 0.008), 1.5, -1.0); add('vanSide', g); }
-    B('vanBlue', P.W + 0.02, 0.3, 1.0, 0, 0.62, P.f - 0.5);
+    B('vanBlue', P.W + 0.02, 0.3, 0.6, 0, 0.62, P.f - 0.75);
     B('darkMetal', 1.9, 0.4, 0.3, 0, 0.72, P.f + 0.16);
     const group = new THREE.Group(); group.name = 'transferVan';
     for (const [k, list] of byKey) {

@@ -60,6 +60,10 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.011, 0.010), vBurn.x);`)
 roughnessFactor = mix(roughnessFactor, 1.0, vBurn.x);`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
 metalnessFactor *= 1.0 - vBurn.x;`)
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+#ifdef USE_CLEARCOAT
+material.clearcoat *= 1.0 - vBurn.x; // charred paint loses its gloss
+#endif`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 totalEmissiveRadiance = totalEmissiveRadiance * (1.0 - vBurn.x) + vec3(1.0, 0.3, 0.04) * max(vBurn.y, 0.0) * 0.9;`);
   };
