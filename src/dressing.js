@@ -81,6 +81,7 @@ const tube = (pts, r, seg = 10) => new THREE.TubeGeometry(new THREE.CatmullRomCu
 // on top); otherwise it stands on a post.
 export function lantern(w, x, y, z, s = 1, hang = true) {
   materials(w);
+  w.addLampSpot(x, y, z); // its light in the wet street (weather.js)
   const A = (k, g) => w.add(k, g);
   const rb = 0.15 * s, rt = 0.24 * s, gh = 0.45 * s;
   A('xLamp', cylAt(rt, rb, gh, x, y, z, 6));

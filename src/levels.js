@@ -105,7 +105,7 @@ export const LEVELS = {
   },
   2: {
     id: 2, name: 'NUIT', tag: 'Boulevard de la République · 01h12',
-    Missions: Level2, phases: L2_PHASES, lighting: 'night', hazardDir: 1,
+    Missions: Level2, phases: L2_PHASES, lighting: 'night', weather: 'rain', hazardDir: 1,
     policeOff: ['injured', 'guard'], // the cut-off officers were extracted at the end of Level 1
     reserveCrews: true,              // extra looting crews along the Level 2 route
     music: true,                     // synthesised score (music.js); Level 1 keeps its original soundscape
@@ -114,7 +114,7 @@ export const LEVELS = {
   // The escort mission (Level3), with the Fixer's fight. Completing Level 2 unlocks it.
   3: {
     id: 3, name: 'THE BREAKOUT', tag: 'Place du Château-d\'Eau · 02h20',
-    Missions: Level3, phases: L3_PHASES, lighting: 'night3', hazardDir: 1,
+    Missions: Level3, phases: L3_PHASES, lighting: 'night3', weather: 'wet', hazardDir: 1,
     policeOff: ['injured', 'guard'], reserveCrews: true, districtCrews: true, music: true, musicTheme: 'l3',
     start: { x: 4.2, z: 170.5, heading: 0 }, bounds: DISTRICT.bounds, // beside the transfer van, south of the CRS vans parked across the lane
     district: 'l3', cordonOpen: true, brawls: false,
@@ -123,7 +123,7 @@ export const LEVELS = {
   // The station (Level4): no boss, a crush to prevent. Completing Level 3 unlocks it.
   4: {
     id: 4, name: 'LAST TRAIN', tag: 'Gare de l\'Est · 03h10',
-    Missions: Level4, phases: L4_PHASES, lighting: 'station', hazardDir: 1,
+    Missions: Level4, phases: L4_PHASES, lighting: 'station', weather: 'wet', hazardDir: 1,
     policeOff: ['line', 'squad', 'injured', 'guard'], music: true, musicTheme: 'l3',
     start: STATION.start, bounds: STATION.bounds,
     district: 'l4', brawls: false, direct: true, // direct: the officer can point and call (F)
@@ -133,7 +133,7 @@ export const LEVELS = {
   // The canal (Level5): a squad of four to place along two quays. Completing Level 4 unlocks it.
   5: {
     id: 5, name: 'THE QUAYS', tag: 'Canal Saint-Martin · 04h05',
-    Missions: Level5, phases: L5_PHASES, lighting: 'canal', hazardDir: 1,
+    Missions: Level5, phases: L5_PHASES, lighting: 'canal', weather: 'drizzle', hazardDir: 1,
     policeOff: ['line', 'injured', 'guard'], music: true, musicTheme: 'l3',
     start: QUAYS.start, bounds: QUAYS.bounds,
     district: 'l5', brawls: false, order: true, // order: the officer commands a squad (1 / 2 / 3)
@@ -143,7 +143,7 @@ export const LEVELS = {
   // The square at dawn (Level6): no fight to win, a night to end. Completing Level 5 unlocks it.
   6: {
     id: 6, name: 'DAWN', tag: 'Place de la République · 05h10',
-    Missions: Level6, phases: L6_PHASES, lighting: 'dawn0', hazardDir: 1,
+    Missions: Level6, phases: L6_PHASES, lighting: 'dawn0', weather: 'wet', hazardDir: 1,
     policeOff: [], music: true, musicTheme: 'l3',
     start: REP.start, bounds: REP.bounds,
     district: 'l6', brawls: false, direct: true, order: true, talk: true, // talk: E with the baton down

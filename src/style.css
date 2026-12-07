@@ -195,6 +195,8 @@ h2 { font-size: 36px; font-weight: 800; letter-spacing: 0.08em; margin: 0 0 18px
 .audio-settings output { font-family: var(--mono); color: var(--dim); text-align: right; }
 .audio-settings input[type="range"] { width: 100%; accent-color: var(--accent); height: 28px; cursor: pointer; }
 .audio-settings .opt-note { grid-column: 2 / -1; margin-top: -10px; letter-spacing: 0.04em; }
+.audio-settings select { font: inherit; font-size: 13px; letter-spacing: 0.06em; color: var(--text); background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.18); border-radius: 2px; padding: 6px 8px; cursor: pointer; }
+.audio-settings select option { background: #1a1b1e; }
 .audio-settings input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--accent); cursor: pointer; }
 .audio-settings input:focus-visible, .menu-buttons button:focus-visible, .hud-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 

@@ -20,6 +20,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mulberry } from './textures.js';
 import { quietly } from './world.js';
+import { addWet } from './weather.js';
 import { scatterGrime } from './grime.js';
 import { kerbs, wallaceFountain, placeFree } from './dressing.js';
 import { vanParts } from './vehicles.js';
@@ -143,7 +144,7 @@ class Builder {
     const m = this.w.materials;
     const std = (o) => new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, ...o });
     const lit = (o) => new THREE.MeshBasicMaterial({ fog: true, ...o });
-    m.qWater = std({ color: 0x0a1518, roughness: 0.08, metalness: 0.75, envMap: m.road.envMap || null, envMapIntensity: 1.1 });
+    m.qWater = addWet(std({ color: 0x0a1518, roughness: 0.08, metalness: 0.75, envMap: m.road.envMap || null, envMapIntensity: 1.1 }), 'water'); // rain rings it (weather.js)
     m.qIron = std({ color: 0x2f4a3a, roughness: 0.55, metalness: 0.35, emissive: 0x2f4a3a, emissiveIntensity: 0.12 });
     m.qGate = std({ color: 0x1e211f, roughness: 0.8, metalness: 0.2 });
     m.qLit = [0xffd9a0, 0xdfe9ff, 0x8fb4ff, 0xff8a3a].map((c) => lit({ color: c }));
@@ -203,6 +204,8 @@ class Builder {
     kerbs(w, D.sidewalks, inWalk, qh);
     for (const [x, z] of [[-9, -620], [9, -700], [-9, -780]]) placeFree(w, [0, 3, -3, 6, -6].map((d) => [x, z + d]), 0.75, (fx, fz) => wallaceFountain(w, fx, fz, qh(fx, fz)));
     w._flush(D.group, ['qLit', 'qPool', 'qSign', 'qWater']);
+    // where rain lands on the canal rather than the quays (weather.js splashes)
+    D.surfaceAt = (x, z) => (Math.abs(x) < Q.water && z > Z0 - 12 && z < Z1 + 6 && !Q.bridges.some((b) => Math.abs(z - b.z) < b.half + 0.3) ? (z < Q.lock.z1 ? -1.5 : -0.55) : undefined);
     scatterGrime(D.group, Q.walkRects, (x, z) => (D.sidewalks.some((r) => x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1) ? 0.14 : 0), 5505, { density: 0.8 });
     for (const m of D.group.children) if (m.name.startsWith('qPool')) { m.renderOrder = 2; m.receiveShadow = false; }
     D.glint = D.group.children.find((m) => m.name === 'qPool:1');

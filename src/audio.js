@@ -205,6 +205,36 @@ export class Audio {
     for (let i = 0; i < len; i++) { w[i] = Math.random() * 2 - 1; last = (last + 0.02 * w[i]) / 1.02; b[i] = last * 3.5; }
   }
 
+  // Rain (weather.js): a looped stereo bed of hiss and drops on the ambience bus, made on first
+  // use from its own generator (not Math.random); its level follows how hard it is raining.
+  setRain(k) {
+    if (!this.enabled || !this.ctx || (k <= 0.001 && !this.rainGain)) return;
+    const c = this.ctx;
+    if (!this.rainGain) {
+      const sr = c.sampleRate, len = Math.floor(sr * 5), xf = Math.floor(sr * 0.25), buf = c.createBuffer(2, len, sr);
+      let st = 4211; const rnd = () => ((st = (st * 1664525 + 1013904223) >>> 0) / 4294967296);
+      for (let ch = 0; ch < 2; ch++) {
+        const a = new Float32Array(len + xf);
+        let lp = 0, lp2 = 0;
+        for (let i = 0; i < a.length; i++) { const w = rnd() * 2 - 1; lp += (w - lp) * 0.3; lp2 += (w - lp2) * 0.04; a[i] = (w - lp) * 0.3 + lp * 0.22 + lp2 * 0.5; }
+        // drops on stone, metal and awnings: short decaying ticks
+        for (let n = 0; n < 5 * 220; n++) {
+          const at = Math.floor(rnd() * len), amp = 0.06 + rnd() * rnd() * 0.5, f = (1800 + rnd() * 5200) * 6.2832 / sr, dec = sr * (0.002 + rnd() * 0.008);
+          for (let j = 0; j < dec * 4 && at + j < a.length; j++) a[at + j] += Math.sin(j * f) * Math.exp(-j / dec) * amp;
+        }
+        // seamless loop: the start is the tail fading into it
+        const d = buf.getChannelData(ch);
+        for (let i = 0; i < len; i++) d[i] = i < xf ? a[i] * (i / xf) + a[len + i] * (1 - i / xf) : a[i];
+      }
+      const src = c.createBufferSource(); src.buffer = buf; src.loop = true;
+      const hs = c.createBiquadFilter(); hs.type = 'lowpass'; hs.frequency.value = 7500;
+      this.rainGain = c.createGain(); this.rainGain.gain.value = 0;
+      src.connect(hs).connect(this.rainGain).connect(this.amb);
+      src.start();
+    }
+    if (Math.abs(k - (this._rainK ?? -1)) > 0.01) { this._rainK = k; this.rainGain.gain.setTargetAtTime(0.5 * Math.pow(k, 0.8), c.currentTime, 0.4); }
+  }
+
   // street reverb: decaying, darkening stereo noise impulse (façades and side streets)
   _makeVerb() {
     const c = this.ctx, sr = c.sampleRate, len = Math.floor(sr * 2.2);

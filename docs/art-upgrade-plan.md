@@ -299,10 +299,38 @@ work on phones.
   Level 1 bot run gives the same result.
 - Before and after: `docs/art-upgrade-slice10.jpg`.
 
+## Slice 11: rain and wet weather (done)
+
+New file `src/weather.js`; hooks in `world.js`, `dressing.js`, `quays.js`, `levels.js`,
+`main.js`, `audio.js`, `index.html`.
+
+- **Weather per level** ("As the story", the default): Level 1 dry (the original dusk), Level 2
+  raining, Level 3 wet streets after the rain, Level 4 wet outside the station, Level 5 a
+  drizzle on the canal, Level 6 wet at dawn. Options has a Weather setting (as the story,
+  always dry, always raining); a developer page can force one with `?weather=rain|drizzle|wet|dry`.
+  A change of setting eases in over a few seconds.
+- **Wet streets** (road, setts, paving, a patch on their materials): darker, glossier, with
+  water standing in puddles (a noise in world space, more of them the wetter it is) and in the
+  joints and cracks. Puddles lie flat over the texture's relief and ring with ripples while it
+  rains. The street lamps and the nearest fires are drawn into the wet surface as long streaks
+  running towards the viewer (up to 8 lamps and 4 fires, the nearest the middle of the view).
+  At night the sky they mirror is darker and the moonlight fill doesn't shine on them; the
+  painted pools of lamp light on the ground are dimmer.
+- **Rain**: thin streaks in a box that follows the camera (one instanced quad per drop, moved
+  on the GPU: 10,000 on desktop, 4,500 on touch), about a pixel wide, leaning with the smoke's
+  wind and lit by the same lamps and fires. Splashes (a ring and a few droplets) round the
+  middle of the view, on the canal's water as well as the street.
+- **Everything else** is a little darker and glossier when wet (colour and roughness only).
+- **Light in the rain**: less sun, thicker fog, a greyer sky.
+- **Sound**: a looped bed of hiss and drops on the ambience bus, as loud as the rain is hard.
+- Seeded runs are unchanged: the objects are made on the art stream, the splashes and the rain
+  sound draw from their own generators, and everything moves on the render clock. Levels 1, 2,
+  3, 5 and 6 match for 12 s, and the Level 1 bot run gives the same result.
+- Before and after: `docs/art-upgrade-slice11.jpg`.
+
 ## Next slices
 
-Candidates if the upgrade continues: rain and wet-weather variants of the levels, and a
-frame-rate pass on phones and tablets.
+Candidate if the upgrade continues: a frame-rate pass on phones and tablets.
 
 ## Asset sourcing
 

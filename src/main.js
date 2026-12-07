@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { World, quietly, artQuietly } from './world.js';
 import { Effects, FXU } from './effects.js';
 import { INT } from './interiors.js';
+import { Weather, WEATHER } from './weather.js';
 import { VehicleFires } from './burn.js';
 import { Audio, BOULEVARD_SIREN_LANES } from './audio.js';
 import { Crowd } from './crowd.js';
@@ -23,7 +24,7 @@ import { CampaignUI, CAMPAIGN, mission, nextMission, completedCount, summarize, 
 const $ = (id) => document.getElementById(id);
 // controls during a cinematic: nothing pressed
 const PREFS_KEY = 'parisBurning.gameplay.v1';
-const PREF_DEFAULTS = { sens: 1, invertY: false, brutality: false, lockOn: true, assisted: false, devMode: false, ao: true };
+const PREF_DEFAULTS = { sens: 1, invertY: false, brutality: false, lockOn: true, assisted: false, devMode: false, ao: true, weather: 'story' };
 const NO_AIDS = { lockOn: false, assisted: false };
 const wrapAngle = (a) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
 function loadPrefs() {
@@ -108,6 +109,9 @@ class Game {
     for (const k of ['road', 'roadPlain', 'cobble']) { const m = this.world.materials[k]; m.envMap = Humans.envMap; m.envMapIntensity = 0.32; m.roughness = 0.66; m.metalness = 0.05; }
     this.world.addPuddles(Humans.envMap);
     { const m = this.world.materials.window; m.envMap = Humans.envMap; m.envMapIntensity = 0.9; } // glass catches the sky
+    // rain and wet streets (weather.js): drawn only, made on the art stream
+    this.weather = artQuietly(() => new Weather(this));
+    { const w = new URLSearchParams(location.search).get('weather'); this.devWeather = w && WEATHER[w] ? w : null; } // ?weather=rain|drizzle|wet|dry
     // level: the one the campaign leads to; ?dev&level=N jumps straight to a level for testing
     // (developer and seeded pages start in Level 1 otherwise, whatever this device has played)
     const q = new URLSearchParams(location.search);
@@ -198,6 +202,7 @@ class Game {
       $('opt-lockon').checked = p.lockOn; $('opt-assisted').checked = p.assisted;
       $('opt-devmode').checked = p.devMode; $('dev-starts').classList.toggle('hidden', !p.devMode);
       $('opt-ao').checked = p.ao; this._syncAO();
+      $('opt-weather').value = p.weather;
       this.cameraRig.sens = p.sens; this.cameraRig.invertY = p.invertY;
     };
     const savePrefs = this._savePrefs = () => { try { localStorage.setItem(PREFS_KEY, JSON.stringify(this.prefs)); } catch (e) { /* storage blocked */ } syncPrefs(); };
@@ -208,6 +213,7 @@ class Game {
     $('opt-assisted').addEventListener('change', (e) => { this.prefs.assisted = e.target.checked; savePrefs(); });
     $('opt-devmode').addEventListener('change', (e) => { this.prefs.devMode = e.target.checked; savePrefs(); });
     $('opt-ao').addEventListener('change', (e) => { this.prefs.ao = e.target.checked; this.aoAutoOff = false; savePrefs(); }); // switching it on again overrides the automatic cut
+    $('opt-weather').addEventListener('change', (e) => { this.prefs.weather = e.target.value; savePrefs(); this.devWeather = null; this._syncWeather(false); });
     syncPrefs();
   }
 
@@ -242,6 +248,7 @@ class Game {
     this.audio.music.setTheme(def.musicTheme);
     this.player.reset();
     this.cameraRig.reset(this.player);
+    this._syncWeather(true);
     this.applyLighting(def.lighting);
     // the direct verb (F) belongs to the levels that use it
     for (const id of ['hint-direct', 'tb-direct']) $(id).classList.toggle('hidden', !def.direct);
@@ -308,7 +315,9 @@ class Game {
   // so the existing shader programs stay valid (no recompilation on switch).
   applyLighting(name) {
     // (a level can pass a mixed preset of its own: Level 6's dawn, levels.js mixLighting)
-    const L = typeof name === 'object' && name ? name : LIGHTING[name] || LIGHTING.dusk;
+    const base = typeof name === 'object' && name ? name : LIGHTING[name] || LIGHTING.dusk;
+    this.lightingBase = base;
+    const L = this.weather ? this.weather.modifyLighting(base) : base; // overcast in the rain
     this.lighting = L;
     this.hemi.color.set(L.hemiSky); this.hemi.groundColor.set(L.hemiGround); this.hemi.intensity = L.hemiI;
     this.sun.color.set(L.sunColor); this.sun.intensity = L.sunI; this.sunOffset.set(...L.sunOffset);
@@ -326,6 +335,13 @@ class Game {
     this.effects.fireLightMul = L.fireLight;
     this.effects.smoke.mat.uniforms.uTint.value.setRGB(...L.smokeTint);
     FXU.sunW.copy(this.sunOffset).normalize(); // the smoke's relief is lit from the sun
+  }
+
+  // the level's own weather (Options: as the story has it, always dry or always raining; a
+  // developer page can force one with ?weather=); instant as a level loads, eased otherwise
+  _syncWeather(instant) {
+    const w = this.prefs.weather;
+    this.weather.set(this.devWeather || (w === 'story' ? this.level.weather || 'dry' : w), instant);
   }
 
   // the title screen follows the campaign: where the next level is, and PLAY / CONTINUE into it
@@ -510,6 +526,9 @@ class Game {
     // the sun's shadow map is refreshed every other frame (halves the shadow pass cost)
     this.frameNo = (this.frameNo || 0) + 1;
     this.renderer.shadowMap.needsUpdate = this.frameNo % 2 === 0 || this.hitStopT > 0;
+    // rain falls on the render clock (paused with the game; slowed with it)
+    this.weather.update(this.state === 'paused' ? 0 : dt * (this.state === 'playing' ? this.timeScale : 1), this.camera);
+    this.audio.setRain(this.weather.rain);
     this.render();
   }
 

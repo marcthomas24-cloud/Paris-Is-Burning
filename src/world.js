@@ -7,6 +7,7 @@ import { carParts, carTypeAt, vanParts } from './vehicles.js';
 import { patchVehicleMaterial } from './burn.js';
 import { scatterGrime } from './grime.js';
 import { INT, THEME, interiorAtlas, addInterior } from './interiors.js';
+import { addWet } from './weather.js';
 import { parisLamp, streetLamp, kerbs, wallaceFountain, newsKiosk, placeFree } from './dressing.js';
 
 export const LAYOUT = {
@@ -140,6 +141,7 @@ export class World {
     m.cobble = std({ map: T.cobbleTexture(), roughness: 0.9 });
     // relief read from the colour maps: sunken joints between slabs, setts and asphalt cracks
     artQuietly(() => { for (const [k, s] of [['paving', 2.5], ['cobble', 4], ['road', 1.2], ['roadPlain', 1.2]]) m[k].normalMap = T.normalFromTexture(m[k].map, s); });
+    for (const k of ['paving', 'cobble', 'road', 'roadPlain']) addWet(m[k]); // wet streets in the rain (weather.js)
     m.curb = std({ color: 0x9b978d });
     m.white = std({ color: 0xdedbd2, roughness: 0.8 });
     m.black = std({ color: 0x18191b, roughness: 0.6, metalness: 0.4 });
@@ -255,6 +257,7 @@ export class World {
   box(matKey, w, h, d, x, y, z, ry = 0, rx = 0, rz = 0, uvScale) {
     const g = new THREE.BoxGeometry(w, h, d);
     if (uvScale) scaleUV(g, uvScale[0], uvScale[1]);
+    if (matKey === 'lamp' && w > 0.01) this.addLampSpot(x, y, z); // (not the old lanterns' specks)
     const e = new THREE.Euler(rx, ry, rz, 'YXZ');
     g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(e));
     g.translate(x, y, z);
@@ -364,7 +367,12 @@ export class World {
 
   // Merge the pending batches into one mesh per material. parent: where the meshes go (a
   // district's group, so it can be hidden); noShadow: further keys that cast no shadow.
+  // a lamp's light, for its reflection in wet streets and the rain it lights (weather.js); kept
+  // with the group its batches are flushed into, so a hidden district's lamps don't show
+  addLampSpot(x, y, z) { (this._lampsPending || (this._lampsPending = [])).push([x, y, z]); }
+
   _flush(parent = this.scene, noShadow = []) {
+    if (this._lampsPending && this._lampsPending.length) { (this.lampSets || (this.lampSets = [])).push({ parent, spots: this._lampsPending }); this._lampsPending = []; }
     // the cordon gate's own batch: built without touching Math.random (see quietly)
     const gate = this.buckets.get('cordonGate');
     if (gate) {
@@ -520,6 +528,9 @@ export class World {
     this.add('paving', g);
     this.sidewalks.push({ x0, z0, x1, z1 });
   }
+
+  // the surface rain falls on where it isn't the street (the canal's water), or undefined
+  surfaceAt(x, z) { return this.district && this.district.surfaceAt ? this.district.surfaceAt(x, z) : undefined; }
 
   groundHeight(x, z) {
     for (const s of this.sidewalks) if (x > s.x0 && x < s.x1 && z > s.z0 && z < s.z1) return 0.14;
