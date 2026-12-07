@@ -3,6 +3,7 @@ import { SEED, isolateRender } from './seed.js'; // first: seeds Math.random whe
 import * as THREE from 'three';
 import { World, quietly, artQuietly } from './world.js';
 import { Effects, FXU } from './effects.js';
+import { INT } from './interiors.js';
 import { VehicleFires } from './burn.js';
 import { Audio, BOULEVARD_SIREN_LANES } from './audio.js';
 import { Crowd } from './crowd.js';
@@ -319,6 +320,7 @@ class Game {
     this.world.setSky(L.sky);
     this.world.materials.lamp.emissiveIntensity = L.lamp;
     this.world.materials.window.emissiveIntensity = L.windowGlow; // lit rooms behind the windows
+    INT.uIntGlow.value = L.windowGlow; // and the shops' (interiors.js)
     this._envWant = true; // the sky light follows the sky (made at the next render, at most every 2 s)
     for (const k of ['road', 'roadPlain', 'cobble']) this.world.materials[k].envMapIntensity = L.puddleEnv;
     this.effects.fireLightMul = L.fireLight;

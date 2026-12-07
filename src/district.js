@@ -17,6 +17,7 @@ import * as THREE from 'three';
 import { mulberry, streetSignTexture, bannerTexture, normalFromTexture } from './textures.js';
 import { quietly, artQuietly, toIndexed, QUIET_BATCHES } from './world.js';
 import { scatterGrime } from './grime.js';
+import { INT, THEME, interiorAtlas, addInterior } from './interiors.js';
 import { postBase, lantern, kerbs, wallaceFountain, newsKiosk, placeFree } from './dressing.js';
 
 // the art upgrade's own batches here: merged off the main random stream (see World._flush)
@@ -152,24 +153,29 @@ function facadeTile(si, painted = false) {
 
 // Ground-floor shop fronts (one 6 m bay, 4.5 m tall). lit: drawn as a lit interior on an unlit
 // material (a shop with its lights on at night); otherwise lit by the scene like the walls.
+// room: the interior's theme (interiors.js THEME) seen through the glazing
 const SHOPS = [
-  { name: 'CAFÉ DE LA PLACE', bg: '#173526', fg: '#ecd69a', lit: '#f0b867', awning: 1 },
-  { name: 'BOULANGERIE', bg: '#4d2418', fg: '#f3e2bf', lit: '#f2c27a' },
-  { name: 'PHARMACIE', bg: '#ecebe4', fg: '#178a45', lit: '#c8f0d8', cross: true },
-  { name: 'TABAC · PRESSE', bg: '#7a1414', fg: '#fff', lit: '#e8b06c' },
+  { name: 'CAFÉ DE LA PLACE', bg: '#173526', fg: '#ecd69a', lit: '#f0b867', awning: 1, room: THEME.cafe },
+  { name: 'BOULANGERIE', bg: '#4d2418', fg: '#f3e2bf', lit: '#f2c27a', room: THEME.bakery },
+  { name: 'PHARMACIE', bg: '#ecebe4', fg: '#178a45', lit: '#c8f0d8', cross: true, room: THEME.pharmacy },
+  { name: 'TABAC · PRESSE', bg: '#7a1414', fg: '#fff', lit: '#e8b06c', room: THEME.shelves },
   { name: 'BANQUE', bg: '#1f2d44', fg: '#d6dbe4', kind: 'shutter' },
-  { name: 'OPTIQUE', bg: '#2b2b2b', fg: '#e0e0e0', kind: 'smashed' },
+  { name: 'OPTIQUE', bg: '#2b2b2b', fg: '#e0e0e0', kind: 'smashed', room: THEME.pharmacy },
   { name: 'FLEURISTE', bg: '#3e5a2a', fg: '#f4ecd8', kind: 'shutter', tag: 'NI OUBLI NI PARDON' },
-  { name: 'LAVERIE', bg: '#1b4f7a', fg: '#fff', lit: '#d8ecff' },
-  { name: 'PIZZERIA', bg: '#8b2a12', fg: '#f6e4b0', lit: '#f4a65c', awning: 0 },
+  { name: 'LAVERIE', bg: '#1b4f7a', fg: '#fff', lit: '#d8ecff', room: THEME.laundry },
+  { name: 'PIZZERIA', bg: '#8b2a12', fg: '#f6e4b0', lit: '#f4a65c', awning: 0, room: THEME.cafe },
   { name: '', bg: '#3b3d40', fg: '#fff', kind: 'boarded' },
-  { name: 'ÉPICERIE', bg: '#5b4a1e', fg: '#f8ecc8', kind: 'smashed' },
-  { name: 'HÔTEL DU CHÂTEAU-D\'EAU', bg: '#1d1d24', fg: '#e6c77a', lit: '#e9b97a' },
-  { name: 'CINÉMA LE PALACE', bg: '#5a0f14', fg: '#f2d48a', lit: '#ff9f6a' },
-  { name: 'GRANDS MAGASINS', bg: '#1c2a3a', fg: '#e8dcc0', lit: '#f6e7c8' },
-  { name: '', bg: '#20272e', fg: '#fff', lit: '#bcd4ea', lobby: true },
+  { name: 'ÉPICERIE', bg: '#5b4a1e', fg: '#f8ecc8', kind: 'smashed', room: THEME.shelves },
+  { name: 'HÔTEL DU CHÂTEAU-D\'EAU', bg: '#1d1d24', fg: '#e6c77a', lit: '#e9b97a', room: THEME.lobby },
+  { name: 'CINÉMA LE PALACE', bg: '#5a0f14', fg: '#f2d48a', lit: '#ff9f6a', room: THEME.lobby },
+  { name: 'GRANDS MAGASINS', bg: '#1c2a3a', fg: '#e8dcc0', lit: '#f6e7c8', room: THEME.fashion },
+  { name: '', bg: '#20272e', fg: '#fff', lit: '#bcd4ea', lobby: true, room: THEME.lobby },
   { name: 'LIBRAIRIE', bg: '#22324a', fg: '#efe5cc', kind: 'shutter' },
 ];
+
+// the glazing in a shopTex (u0, v0, u1, v1), and a shop's light from its sign colour
+const SHOP_GLAZING = [42 / 512, 1 - 368 / 384, 470 / 512, 1 - 108 / 384];
+const lighten = (hex) => new THREE.Color(hex).lerp(new THREE.Color(1, 1, 1), 0.45);
 
 function shopTex(i) {
   const s = SHOPS[i], rnd = mulberry(8100 + i * 29), lit = !!s.lit;
@@ -195,20 +201,10 @@ function shopTex(i) {
     for (let k = 0; k < 4; k++) { ctx.fillStyle = ['#b08a58', '#a37d4c', '#b9965f', '#9d7745'][k]; ctx.fillRect(gx + k * gw / 4, gy, gw / 4 - 3, gh + 16); }
     ctx.fillStyle = '#1a1a1a'; ctx.font = 'bold 54px Impact, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('FERMÉ', W / 2, 260);
   } else {
-    const g = ctx.createLinearGradient(0, gy, 0, gy + gh);
-    if (lit) { g.addColorStop(0, s.lit); g.addColorStop(0.45, '#6a4c2e'); g.addColorStop(1, '#2a1d12'); }
-    else { g.addColorStop(0, '#2b2f33'); g.addColorStop(1, '#0d0f11'); }
-    ctx.fillStyle = g; ctx.fillRect(gx, gy, gw, gh);
-    for (let k = 0; k < 8; k++) { ctx.fillStyle = `rgba(0,0,0,${0.25 + rnd() * 0.3})`; ctx.fillRect(gx + 10 + rnd() * (gw - 60), gy + 70 + rnd() * 80, 18 + rnd() * 50, 110); }
-    if (s.lobby) { ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fillRect(gx + 30, gy + 150, gw - 60, 8); }
+    // glazing: transparent, the room behind it (lit or looted) is drawn by the shader (interiors.js)
+    ctx.clearRect(gx, gy, gw, gh);
     ctx.strokeStyle = '#141414'; ctx.lineWidth = 6; ctx.strokeRect(gx, gy, gw, gh);
     ctx.beginPath(); ctx.moveTo(W / 2, gy); ctx.lineTo(W / 2, gy + gh); ctx.stroke();
-    if (s.kind === 'smashed') {
-      // looted: the window is gone, glass shards round a dark hole
-      ctx.fillStyle = '#050505'; ctx.beginPath(); ctx.moveTo(gx + 60, gy + 40); ctx.lineTo(gx + gw - 80, gy + 20); ctx.lineTo(gx + gw - 40, gy + gh - 10); ctx.lineTo(gx + 30, gy + gh - 30); ctx.fill();
-      ctx.strokeStyle = 'rgba(220,235,245,0.7)'; ctx.lineWidth = 1.5;
-      for (let k = 0; k < 16; k++) { const x = gx + rnd() * gw, y = gy + rnd() * gh; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (rnd() - 0.5) * 80, y + (rnd() - 0.5) * 80); ctx.stroke(); }
-    }
     if (s.cross) { ctx.fillStyle = '#25d466'; ctx.fillRect(W - 108, gy + 10, 22, 64); ctx.fillRect(W - 128, gy + 31, 62, 22); }
   }
   return tex(c, false);
@@ -263,6 +259,13 @@ class Builder {
     const lit = (o) => new THREE.MeshBasicMaterial({ fog: true, ...o });
     m.dfac = STYLES.map((s, i) => std({ map: facadeTile(i, s.id === 'glass'), roughness: s.id === 'glass' ? 0.3 : 0.9, metalness: s.id === 'glass' ? 0.5 : 0 }));
     m.dshop = SHOPS.map((s, i) => (s.lit ? lit({ map: shopTex(i) }) : std({ map: shopTex(i), roughness: 0.75 })));
+    // rooms behind the glazing (interiors.js); a bay's u carries its number, its v its width
+    artQuietly(() => { INT.uIntAtlas.value ??= interiorAtlas(); });
+    SHOPS.forEach((s, i) => {
+      m.dshop[i].map.wrapS = m.dshop[i].map.wrapT = THREE.RepeatWrapping;
+      if (s.room === undefined) return;
+      addInterior(m.dshop[i], { rect: SHOP_GLAZING, theme: s.room, tint: s.lit ? lighten(s.lit) : 0xffe2b8, lights: s.lit ? 0.85 : 0, breakage: s.lit ? 0.35 : 0.6, smashed: s.kind === 'smashed' });
+    });
     m.dlit = [0xffc77a, 0xffe0aa, 0xb8d0ff].map((c) => lit({ color: c }));
     m.dtrim = [0x5a2a1f, 0xd9d1c0, 0x39424a].map((c) => std({ color: c, roughness: 0.8 }));
     m.dbronze = std({ color: 0x4f4230, roughness: 0.45, metalness: 0.75 });
@@ -333,7 +336,8 @@ class Builder {
     // ground floor: shop fronts, an awning over the open cafés
     for (let i = 0; i < bays; i++) {
       const k = spec.shops ? spec.shops[i % spec.shops.length] : this.pick([0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 15]);
-      this.w.quad(`dshop:${k}`, at(i * bw, 0, 0.03), d, UP, bw, gh, 1, 1);
+      const b0 = this._shopBays = (this._shopBays || 0) + 2, vw = Math.round(bw * 10);
+      this.w.quad(`dshop:${k}`, at(i * bw, 0, 0.03), d, UP, bw, gh, b0 + 1, vw + 1, b0, vw);
       const sh = SHOPS[k];
       if (sh.awning !== undefined) {
         const aw = new THREE.PlaneGeometry(bw - 1, 1.8); aw.rotateX(-Math.PI / 2 - 0.45); aw.rotateY(ry + Math.PI);

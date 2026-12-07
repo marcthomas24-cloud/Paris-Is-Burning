@@ -6,6 +6,7 @@ import * as T from './textures.js';
 import { carParts, carTypeAt, vanParts } from './vehicles.js';
 import { patchVehicleMaterial } from './burn.js';
 import { scatterGrime } from './grime.js';
+import { INT, THEME, interiorAtlas, addInterior } from './interiors.js';
 import { parisLamp, streetLamp, kerbs, wallaceFountain, newsKiosk, placeFree } from './dressing.js';
 
 export const LAYOUT = {
@@ -116,6 +117,10 @@ export class World {
     m.facade = walls.map((t) => std({ map: t.map, roughness: 0.92 }));
     artQuietly(() => walls.forEach((t, i) => { m.facade[i].normalMap = T.normalFromCanvas(t.height, 3); m.facade[i].normalScale.set(0.9, 0.9); }));
     m.shop = Array.from({ length: T.SHOP_COUNT }, (_, i) => std({ map: T.shopTexture(i), roughness: 0.7 }));
+    // rooms behind the shop windows (interiors.js): the glazing in shopTexture is transparent
+    artQuietly(() => { INT.uIntAtlas.value ??= interiorAtlas(); });
+    const room = [[THEME.cafe, 0xffd9a8], [THEME.bakery, 0xffe2b0], [THEME.pharmacy, 0xe8fff0], [THEME.shelves, 0xffd8a0], [THEME.cafe, 0xffd29a], null, [THEME.shelves, 0xffe0b0], null];
+    room.forEach((r, i) => r && addInterior(m.shop[i], { rect: T.SHOP_GLAZING, theme: r[0], tint: r[1], lights: 0.55, breakage: 0.7 }));
     m.stone = std({ map: T.stoneTexture(), color: 0xe6dccb, side: THREE.DoubleSide });
     m.stoneDark = std({ color: 0x8c8371 });
     const zinc = T.zincTexture();
@@ -632,7 +637,9 @@ export class World {
     const bays = w / 6;
     const out = (v, k) => v.clone().addScaledVector(n, k);
     // ground floor shops
-    this.quad(`shop:${shop}`, out(p0, 0.02), d, up, w, GH, bays, 1);
+    // u: a bay number of its own for every bay (each bay's room differs); v: 6 m per u-unit, x10
+    const b0 = this._shopBays = (this._shopBays || 0) + Math.ceil(bays) + 1;
+    this.quad(`shop:${shop}`, out(p0, 0.02), d, up, w, GH, b0 + bays, 61, b0, 60);
     // upper façade: the stone wall (one texture tile per window bay), then its windows in relief
     const nb = Math.max(1, Math.round(w / 6));
     this.quad(`facade:${style}`, out(p0.clone().setY(GH), 0.0), d, up, w, floors * FH, nb, floors / 5);

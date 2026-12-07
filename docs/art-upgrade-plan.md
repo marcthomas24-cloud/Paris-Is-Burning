@@ -266,11 +266,43 @@ work on phones.
   draws are unchanged; the replays and the bot run still match. Before and after:
   `docs/art-upgrade-smoke-columns.jpg`.
 
+## Slice 10: shop interiors (done)
+
+- **Rooms behind the glass** (`interiors.js`). The ground-floor shop fronts are still flat
+  quads, but their glazing is now transparent in the texture, and the fragment shader traces
+  the view ray into a box room behind it ("interior mapping"): back wall, side walls, floor and
+  ceiling, plus two cut-out layers of furniture standing in the room (a bar and bistro tables,
+  a cake counter, a gondola, racks, mannequins, a reception desk). The room shifts with the
+  view like a real one; no geometry is added.
+- **Eight room themes** in one 1152x1536 atlas drawn at start-up: café, bakery, pharmacy,
+  shelves (tabac, bookshop, grocer), clothes, lobby (hotel, cinema), launderette and a looted
+  one (bare shelves, scorched walls, debris and glass on the floor). Each bay varies its depth,
+  furniture positions, mirroring and whether its lights are on, from a hash of its number.
+- **Broken glass, per pane**: intact, cracked (radial cracks and broken rings from an impact
+  point), holed (a jagged hole with frosted glass round it) or gone (a ragged rim of teeth left
+  in the frame). The cracks and holes are drawn by the shader, not painted, so each bay
+  differs. The old painted cracks, shards and the painted gradient "interior" are gone.
+- **Light**: a lit shop takes the colour of its sign's light and the level's window glow
+  (dim at dusk, bright at night); an unlit one gets daylight spilling in from the street, less
+  at night, and falls off towards the back. Each face of the room takes its own share (the
+  floor most, the side walls and ceiling less) with darker corners. Intact glass reflects the
+  sky (low roughness); a hole shows the room alone. Level 3's lit shops (an unlit material)
+  get the same rooms, its looted ones the looted room, and its launderette its own.
+- **Bay numbers**: every shop bay's u coordinate carries a number of its own and its v the
+  bay's width (in decimetres), so the shader knows the room's size and which room it is
+  without new attributes. The textures repeat, so nothing else changes.
+- Cost: one 1152x1536 texture (about 9 MB with mipmaps); per glass pixel a ray-box
+  intersection, up to three atlas reads and the crack pattern (up to 13 short loops). Pixels
+  outside the glazing skip it all. Shutters and boarded fronts are unchanged.
+- Seeded runs are unchanged: the atlas texture is made on the art stream and drawn from its own
+  seed; the bay numbers come from counters. Levels 1, 2, 3, 5 and 6 match for 12 s, and the
+  Level 1 bot run gives the same result.
+- Before and after: `docs/art-upgrade-slice10.jpg`.
+
 ## Next slices
 
-All the slices planned at the start are done. Candidates if the upgrade continues:
-shop interiors seen through broken windows, rain and wet-weather variants of the levels,
-and a frame-rate pass on phones and tablets.
+Candidates if the upgrade continues: rain and wet-weather variants of the levels, and a
+frame-rate pass on phones and tablets.
 
 ## Asset sourcing
 

@@ -63,6 +63,8 @@ const SHOPS = [
   { name: '', bg: '#3b3d40', fg: '#fff', shutter: true, tag: true },
 ];
 export const SHOP_COUNT = SHOPS.length;
+// the glazing in a shopTexture (u0, v0, u1, v1): transparent, a window onto the room behind
+export const SHOP_GLAZING = [50 / 512, 1 - 366 / 384, 462 / 512, 1 - 112 / 384];
 
 export function shopTexture(i) {
   const s = SHOPS[i];
@@ -98,26 +100,14 @@ export function shopTexture(i) {
     }
     if (s.tag) { ctx.fillStyle = '#f2f2f2'; ctx.font = 'bold 54px Impact, sans-serif'; ctx.save(); ctx.translate(W / 2, 260); ctx.rotate(-0.08); ctx.textAlign = 'center'; ctx.fillText('ON LÂCHE RIEN', 0, 0, 380); ctx.restore(); }
   } else {
-    // glazing with warm interior
-    const g = ctx.createLinearGradient(0, 110, 0, H);
-    g.addColorStop(0, s.glow); g.addColorStop(0.3, '#3a2d20'); g.addColorStop(1, '#17120d');
-    ctx.fillStyle = g; ctx.fillRect(50, 112, W - 100, H - 130);
-    // interior shapes (shelves / people silhouettes)
-    for (let k = 0; k < 7; k++) { ctx.fillStyle = `rgba(0,0,0,${0.2 + rnd() * 0.3})`; ctx.fillRect(60 + rnd() * 360, 200 + rnd() * 80, 20 + rnd() * 50, 100); }
-    ctx.fillStyle = 'rgba(255,255,255,0.08)';
-    ctx.beginPath(); ctx.moveTo(60, 112); ctx.lineTo(160, 112); ctx.lineTo(80, H - 18); ctx.lineTo(50, H - 18); ctx.fill();
+    // glazing: transparent, the room behind it is drawn by the shader (interiors.js)
+    ctx.clearRect(50, 112, W - 100, H - 130);
     // door frame + mullions
     ctx.strokeStyle = '#1e1e1e'; ctx.lineWidth = 6; ctx.strokeRect(50, 112, W - 100, H - 130);
     ctx.beginPath(); ctx.moveTo(W / 2, 112); ctx.lineTo(W / 2, H - 18); ctx.stroke();
     if (s.cross) {
       ctx.fillStyle = '#18a548';
       ctx.fillRect(W - 110, 120, 20, 56); ctx.fillRect(W - 128, 138, 56, 20);
-    }
-    // cracked glass on some shops
-    if (rnd() < 0.5) {
-      ctx.strokeStyle = 'rgba(230,240,255,0.55)'; ctx.lineWidth = 1.5;
-      const cx = 120 + rnd() * 260, cy = 180 + rnd() * 120;
-      for (let k = 0; k < 10; k++) { const a = rnd() * 6.28; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * (30 + rnd() * 70), cy + Math.sin(a) * (30 + rnd() * 70)); ctx.stroke(); }
     }
   }
   grime(ctx, W, H, rnd, 1.2);
