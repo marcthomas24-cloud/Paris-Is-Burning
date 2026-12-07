@@ -42,6 +42,9 @@ export function artQuietly(fn) {
 }
 // see _flush. The x* batches are dressing.js's (listed here: it imports this module, which
 // imports it back, so it can't add to the set while this module is still loading)
+// small detail that casts no shadow on phones and tablets (World opts.touch): the shadow map is
+// drawn from whole merged batches, and these are about 40% of its triangles for little shadow
+const DETAIL_NO_SHADOW = new Set(['trim', 'plastic', 'tyre', 'rim', 'xIron', 'handrail', 'glass', 'xGreen', 'charred', 'rust', 'railing', 'xLamp', 'xKiosk', 'burntGlass']);
 export const QUIET_BATCHES = new Set(['window', 'trim', 'handrail', 'xIron', 'xLamp', 'xGreen', 'xGranite', 'xSett', 'xKiosk']);
 export function quietly(fn) {
   const r = Math.random;
@@ -69,8 +72,9 @@ function resolveObb(p, r, o) {
 }
 
 export class World {
-  constructor(scene, renderer) {
+  constructor(scene, renderer, { touch = false } = {}) {
     this.scene = scene;
+    this.touch = touch;
     this.colliders = [];
     this.grid = new Map();
     this.cell = 8;
@@ -405,7 +409,7 @@ export class World {
     merged.computeBoundingSphere();
     const mesh = new THREE.Mesh(merged, this.mat(key));
     const flat = ['road', 'roadPlain', 'paving', 'cobble', 'ground', 'paper', 'soot'];
-    mesh.castShadow = !flat.includes(key) && !noShadow.includes(key.split(':')[0]) && !key.startsWith('shop') && !key.startsWith('facade');
+    mesh.castShadow = !flat.includes(key) && !noShadow.includes(key.split(':')[0]) && !key.startsWith('shop') && !key.startsWith('facade') && !(this.touch && DETAIL_NO_SHADOW.has(key.split(':')[0]));
     mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
     mesh.name = key;

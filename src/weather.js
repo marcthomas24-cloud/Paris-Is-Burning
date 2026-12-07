@@ -382,7 +382,8 @@ export class Weather {
     // (at night what a wet street mirrors is mostly dark sky; the lamps and fires are added apart)
     if (sky) WET.uWetSky.value.set(...sky.horizon.map((c, i) => Math.min(1.3, (c * 0.6 + sky.low[i] * 0.4) / 0.58) * (1 - 0.6 * night)));
     const lampK = Math.min(1.6, 0.15 + (L.lamp ?? 1) * 0.32);
-    const lamps = this._nearLamps(focus, 8);
+    // (phones and tablets: half as many lights in the wet, 4 lamps and 2 fires)
+    const touch = g.input && g.input.touch, lamps = this._nearLamps(focus, touch ? 4 : 8);
     for (let i = 0; i < 8; i++) {
       const R = WET.uRefl.value[i], C = WET.uReflC.value[i], p = lamps[i] && lamps[i][1];
       if (!p) { R.w = 0; continue; }
@@ -391,7 +392,7 @@ export class Weather {
     const fires = g.effects ? g.effects.fireLights : [];
     for (let i = 0; i < 4; i++) {
       const R = WET.uRefl.value[8 + i], C = WET.uReflC.value[8 + i], l = fires[i];
-      if (!l || l.intensity <= 0) { R.w = 0; continue; }
+      if (!l || l.intensity <= 0 || (touch && i >= 2)) { R.w = 0; continue; }
       R.set(l.position.x, l.position.y, l.position.z, 1.6); C.set(l.color.r, l.color.g, l.color.b).multiplyScalar(Math.min(0.9, l.intensity * 0.04));
     }
     if (!on) return;

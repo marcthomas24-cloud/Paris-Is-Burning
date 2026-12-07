@@ -212,6 +212,8 @@ export class FarCrowd {
 
   // o: {x, y, z, heading, scale, bob, colors:{skin,top,bottom,shoes,hair}, pat}
   add(kind, walking, o) {
+    const v = this.view; // (the view cone: Crowd._viewCone)
+    if (v) { const dx = o.x - v.x, dz = o.z - v.z, d = Math.hypot(dx, dz); if (d > v.near && dx * v.fx + dz * v.fz < v.cos * d) return; }
     const set = this.sets[`${kind}_${walking ? 'walk' : 'idle'}`] || this.sets[`male_${walking ? 'walk' : 'idle'}`];
     if (set.n >= this.capacity) return;
     const i = set.n++;

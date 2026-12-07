@@ -90,8 +90,10 @@ export class Crowd {
     for (let k = 0; k < CIVILIANS; k++) this._spawn(randomOutfit(this.rng)).kind = 'civilian';
     // far-distance instanced crowd (distant agents + background population)
     if (Humans.ready) {
-      this.far = new FarCrowd(this.scene, 640);
-      this.bgFar = new FarCrowd(this.scene, 640, 0.12); // static background: refilled only when the camera moves
+      // (phones and tablets: coarser figures; at 34 m and beyond the difference doesn't show)
+      const touch = game.input && game.input.touch;
+      this.far = new FarCrowd(this.scene, 640, touch ? 0.1 : 0.06);
+      this.bgFar = new FarCrowd(this.scene, 640, touch ? 0.2 : 0.12); // static background: refilled only when the camera moves
       this._buildBackground();
       if (this.world.impostors) this.world.impostors.mesh.visible = false;
     }
@@ -659,7 +661,7 @@ export class Crowd {
     this._separate(player, dt);
     // render update (pose LOD)
     const cam = this.game.camera.position;
-    if (this.far) this.far.begin();
+    if (this.far) { this.far.begin(); this.far.view = this._viewCone(0.25); } // distant figures out of view aren't drawn
     // the closest MAX_SKINNED agents get full skeletal rigs; the rest use impostors
     const order = this.npcs.filter((n) => n.state !== 'gone').sort((a, b) => a.distToPlayer - b.distToPlayer);
     order.forEach((n, i) => (n.rank = i));
@@ -701,6 +703,16 @@ export class Crowd {
     }
     if (this.far) { this._drawBackground(); this.far.end(); }
     this._updatePolice(dt, t, player);
+  }
+
+  // What the camera can see across the ground: its position, its heading and the cosine of half
+  // the horizontal field of view widened by margin (radians); anything within 6 m always counts.
+  // Drawing only (FarCrowd.add): nothing the simulation reads.
+  _viewCone(margin) {
+    const c = this.game.camera, d = c.getWorldDirection(this._vd || (this._vd = new THREE.Vector3()));
+    const l = Math.hypot(d.x, d.z) || 1;
+    const half = Math.atan(Math.tan(THREE.MathUtils.degToRad(c.fov / 2)) * c.aspect) + margin;
+    return { x: c.position.x, z: c.position.z, fx: d.x / l, fz: d.z / l, cos: half >= Math.PI ? -1 : Math.cos(half), near: 6 };
   }
 
   // Background population in places the player cannot reach: side streets
@@ -746,11 +758,12 @@ export class Crowd {
   _drawBackground() {
     // the background population stands still in places the player cannot reach, so its
     // instances are rebuilt only after the camera has moved (culling radius 180 m)
-    const cam = this.game.camera.position;
-    if (this.bgAt && (this.bgAt.x - cam.x) ** 2 + (this.bgAt.z - cam.z) ** 2 < 15 * 15) return;
-    this.bgAt = { x: cam.x, z: cam.z };
+    // and only those in view (a wide margin), so again after the camera has turned
+    const cam = this.game.camera.position, view = this._viewCone(0.5);
+    if (this.bgAt && (this.bgAt.x - cam.x) ** 2 + (this.bgAt.z - cam.z) ** 2 < 15 * 15 && view.fx * this.bgAt.fx + view.fz * this.bgAt.fz > 0.97) return;
+    this.bgAt = { x: cam.x, z: cam.z, fx: view.fx, fz: view.fz };
     const F = this.bgFar;
-    F.begin();
+    F.begin(); F.view = view;
     const ex = this.layout.bgExclude;
     for (const b of this.bg) {
       if ((b.x - cam.x) ** 2 + (b.z - cam.z) ** 2 > 195 * 195) continue;

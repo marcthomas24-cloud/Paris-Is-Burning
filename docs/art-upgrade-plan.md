@@ -328,9 +328,51 @@ New file `src/weather.js`; hooks in `world.js`, `dressing.js`, `quays.js`, `leve
   3, 5 and 6 match for 12 s, and the Level 1 bot run gives the same result.
 - Before and after: `docs/art-upgrade-slice11.jpg`.
 
+## Slice 12: frame rate on phones and tablets (done)
+
+Changes in `post.js`, `crowd.js`, `impostors.js`, `world.js`, `weather.js`, `main.js`. Most of
+them apply only in touch mode; the merged finishing pass helps every device.
+
+- **One finishing pass instead of three.** The colour grade, tone mapping, sRGB conversion,
+  colour fringe, vignette, grain and hurt flash were three full-screen passes; they are now one
+  (`LookPass`). It cost about 1–1.5 ms on the test machine against 7–8 ms before. The picture
+  is the same: frames from a fixed camera differ by 0.2–0.3 out of 255 on average.
+- **Cheaper post on touch.** Bloom is worked out at a quarter of the screen size (was 1/2.5) and
+  the smoke haze pass is skipped.
+- **Far crowd culled to the view.** The far crowd's impostors (about 1.2 million triangles on a
+  busy level) were all drawn, including those behind the camera. Now only those inside the view
+  plus a margin are, and everything within 6 m. The background crowd also rebuilds when the
+  camera turns. On touch the impostor cells are coarser (0.1 and 0.2, were 0.06 and 0.12).
+- **Fewer shadow casters on touch.** Small detail (trim, plastic, tyres, rims, ironwork,
+  railings, glass, lamps, kiosks, charred and rusted bits) no longer goes into the shadow map.
+- **Fewer full characters at the start on touch.** 14 skinned characters at first (was 24); the
+  frame-rate check raises it towards 24 when there is time to spare. The lowest resolution scale
+  on touch is 0.7 (0.85 elsewhere).
+- **Rain reflections on touch**: 4 lamps and 2 fires (8 and 4 elsewhere).
+
+Measured in touch mode at 1024×768 and resolution scale 1 on the development machine (an AMD
+integrated GPU, not a phone; no real phone was tested). GPU times vary a lot between runs, so
+each run was set against a fixed calibration job; take the GPU column as a rough guide. The
+triangle, draw-call and CPU figures are steady.
+
+| Level | Triangles (before → after) | Draw calls | CPU ms per frame | GPU ms (calibrated) |
+|---|---|---|---|---|
+| 1 | 3,523k → 2,424k | 500 → 447 | 18.6 → 13.4 | noisy, about 40% less |
+| 2 | 3,683k → 2,155k | 419 → 378 | 25 → 14.4 | no clear change |
+| 3 | 3,570k → 2,122k | 416 → 378 | 9.4 → 8.4 | about 25% less |
+| 5 | 958k → 726k | 247 → 231 | 2.6 → 2.7 | about 15% less |
+| 6 | 1,257k → 936k | 378 → 324 | 5.9 → 5.0 | about 30% less |
+
+Still costly and not touched: the particles (smoke, fire, sparks: 4–16 ms of GPU time on the
+test machine) and the crowd's animation on the CPU (about 3 ms).
+
+Seeded runs are unchanged: Levels 1, 2, 3, 5 and 6 match for 12 s, and the Level 1 bot run
+gives the same result.
+
 ## Next slices
 
-Candidate if the upgrade continues: a frame-rate pass on phones and tablets.
+Candidates if the upgrade continues: cheaper particles on touch (fewer, smaller, lower
+resolution), and a test on a real phone.
 
 ## Asset sourcing
 

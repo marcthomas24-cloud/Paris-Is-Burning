@@ -40,6 +40,7 @@ class Game {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.maxPR = Math.min(devicePixelRatio, 1.5);
     this.pr = Math.min(this.maxPR, 1.25);
+    this.minPR = 0.85; // the lowest the frame-rate check goes (phones and tablets: 0.7)
     this.renderer.setPixelRatio(this.pr);
     this.perf = { acc: 0, frames: 0 };
     this.renderer.setSize(innerWidth, innerHeight);
@@ -75,7 +76,7 @@ class Game {
     this.state = 'menu';
     this.input = new Input(canvas);
     this.prefs = loadPrefs();
-    if (this.input.touch) { this.pr = Math.min(this.maxPR, 1.0); this.renderer.setPixelRatio(this.pr); sun.shadow.mapSize.set(1024, 1024); }
+    if (this.input.touch) { this.pr = Math.min(this.maxPR, 1.0); this.minPR = 0.7; this.renderer.setPixelRatio(this.pr); sun.shadow.mapSize.set(1024, 1024); }
     this.audio = new Audio();
     this.ready = false;
     this.boot();
@@ -88,7 +89,7 @@ class Game {
     loading.textContent = 'Building the city…';
     await new Promise((r) => setTimeout(r, 30));
     makeEnvMap(this.renderer);
-    this.world = new World(this.scene, this.renderer);
+    this.world = new World(this.scene, this.renderer, { touch: this.input.touch });
     this.effects = new Effects(this.scene, this.world, this.audio);
     this.burn = quietly(() => new VehicleFires(this)); // parked cars that catch fire and burn out (burn.js)
     this.hud = new HUD(this);
@@ -103,6 +104,9 @@ class Game {
     await new Promise((r) => setTimeout(r, 30));
     this.player = new Player(this);
     this.crowd = new Crowd(this, 320);
+    // phones and tablets start with fewer fully animated people (the closest 14, not 24); the
+    // frame-rate check below gives them back while there is time to spare
+    if (this.input.touch) this.crowd.maxSkinned = 14;
     this.brawls = new Brawls(this);
     this.events = new IncidentScheduler(this);
     // wet, reflective street surfaces
@@ -122,7 +126,7 @@ class Game {
     this.devStage = q.has('dev') && q.has('stage') ? (Number.isNaN(+q.get('stage')) ? q.get('stage') : +q.get('stage')) : null;
     this.campaign = new CampaignUI(this);
     this._syncLevelMenu();
-    this.post = artQuietly(() => new Post(this.renderer, this.scene, this.camera, this.effects)); // (its render targets draw uuids)
+    this.post = artQuietly(() => new Post(this.renderer, this.scene, this.camera, this.effects, { touch: this.input.touch })); // (its render targets draw uuids)
     this._syncAO();
     this.audio._randomCrowdPos = () => this.crowd.randomCrowdPos();
     this.cameraRig.reset(this.player);
@@ -545,7 +549,7 @@ class Game {
     // fixed while the test harness steps the simulation; pixel ratio only affects rendering
     const c = this.manualStep ? null : this.crowd;
     if (ms > 21 && this.post && this.post.ao.enabled) { this.aoAutoOff = true; this._syncAO(); } // first to go: ambient occlusion
-    else if (ms > 21 && pr > 0.85) pr = Math.max(0.85, pr - 0.1);
+    else if (ms > 21 && pr > this.minPR) pr = Math.max(this.minPR, pr - 0.1);
     else if (ms > 21 && c && c.maxSkinned > 12) c.maxSkinned -= 2; // then trade crowd detail
     else if (ms < 15 && c && c.maxSkinned < 24) c.maxSkinned += 2;
     else if (ms < 13 && pr < this.maxPR) pr = Math.min(this.maxPR, pr + 0.1);
