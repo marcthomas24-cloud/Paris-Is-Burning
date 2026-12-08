@@ -42,20 +42,96 @@ class GameAO extends GTAOPass {
 // The scene, then the particles (effects.js) into the same image. Drawn second, the particles
 // can read the scene's depth, resolved from the multisampled buffer between the two renders:
 // smoke and flame fade where they meet a surface instead of cutting through it.
+//
+// Half resolution (phones and tablets, `half`): smoke and fire are mostly large, soft, overlapping
+// billboards, so their cost is the pixels they cover, several layers deep. They draw instead into
+// a target half the size each way (a quarter of the pixels), which keeps what they add (colour)
+// and how much of the scene still shows through (alpha, starting at 1), then that is laid over
+// the scene: scene × alpha + colour. The target gets a depth of its own first, the farthest of
+// each 2×2 block of the scene's, so smoke behind a building is still skipped before it is shaded
+// (most of it, on a street lined with burning cars); the soft edges, read from the full-size
+// depth, then hide exactly what lies behind a surface. The particles move exactly as before;
+// only how they are drawn changes.
+const _cc = new THREE.Color();
 class SceneFXPass extends RenderPass {
-  constructor(scene, camera, fxScene, soft) { super(scene, camera); this.fxScene = fxScene; this.soft = soft; }
+  constructor(scene, camera, fxScene, soft, half = false) {
+    super(scene, camera); this.fxScene = fxScene; this.soft = soft; this.half = half && soft;
+    // made here, not on first use: new render objects draw uuids, and Post is built on the art stream
+    this.pRT = this.half ? new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: true }) : null;
+    this.zq = new FullScreenQuad(new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      uniforms: { tDepth: { value: null } },
+      vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: `uniform highp sampler2D tDepth; out highp vec4 oc;
+        void main(){
+          ivec2 m = textureSize(tDepth, 0) - 1, p = ivec2(gl_FragCoord.xy) * 2;
+          float a = texelFetch(tDepth, min(p, m), 0).x, b = texelFetch(tDepth, min(p + ivec2(1, 0), m), 0).x;
+          float c = texelFetch(tDepth, min(p + ivec2(0, 1), m), 0).x, d = texelFetch(tDepth, min(p + ivec2(1, 1), m), 0).x;
+          gl_FragDepth = max(max(a, b), max(c, d)); oc = vec4(0.0);
+        }`,
+      depthTest: true, depthFunc: THREE.AlwaysDepth, depthWrite: true, colorWrite: false,
+    }));
+    this.comp = new FullScreenQuad(new THREE.ShaderMaterial({
+      uniforms: { tFX: { value: null } },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: 'uniform sampler2D tFX; varying vec2 vUv; void main(){ gl_FragColor = texture2D(tFX, vUv); }',
+      depthTest: false, depthWrite: false, transparent: true,
+      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.SrcAlphaFactor,
+      blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+    }));
+  }
+  // the particles' blending: as designed for the scene, or keeping what shows through in alpha
+  _blend(half) {
+    if (this._blendHalf === half) return;
+    this._blendHalf = half;
+    for (const o of this.fxScene.children) {
+      const m = o.material;
+      if (!m) continue;
+      if (m.userData.blend0 === undefined) m.userData.blend0 = [m.blending, m.blendSrc, m.blendDst];
+      const [b, s, d] = m.userData.blend0;
+      if (half) {
+        m.blending = THREE.CustomBlending;
+        if (b === THREE.NormalBlending) { m.blendSrc = THREE.SrcAlphaFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; }
+        m.blendSrcAlpha = THREE.ZeroFactor; m.blendDstAlpha = THREE.OneMinusSrcAlphaFactor;
+      } else {
+        m.blending = b; m.blendSrc = s; m.blendDst = d; m.blendSrcAlpha = null; m.blendDstAlpha = null;
+      }
+    }
+  }
   render(renderer, writeBuffer, readBuffer, dt, mask) {
     super.render(renderer, writeBuffer, readBuffer, dt, mask);
     if (!this.fxScene) return;
+    // no particles: no pass (even an empty render into the multisampled buffer pays for resolving it)
+    if (!this.fxScene.children.some((o) => o.visible && o.geometry && o.geometry.instanceCount > 0)) return;
     const cam = this.camera;
+    const half = this.half && this.soft;
+    this._blend(half);
     FXU.tDepth.value = this.soft ? readBuffer.depthTexture : null;
     FXU.uDepthP.value.set(cam.near, cam.far, this.soft ? 1 : 0, 1);
-    FXU.uRes.value.set(readBuffer.width, readBuffer.height);
     FXU.uSunV.value.copy(FXU.sunW).transformDirection(cam.matrixWorldInverse);
     const ac = renderer.autoClear;
-    renderer.autoClear = false;
-    renderer.setRenderTarget(this.renderToScreen ? null : readBuffer);
-    renderer.render(this.fxScene, cam);
+    const out = this.renderToScreen ? null : readBuffer;
+    if (half) {
+      const w = Math.max(1, Math.ceil(readBuffer.width / 2)), h = Math.max(1, Math.ceil(readBuffer.height / 2));
+      if (this.pRT.width !== w || this.pRT.height !== h) this.pRT.setSize(w, h);
+      FXU.uRes.value.set(w, h);
+      renderer.getClearColor(_cc); const ca = renderer.getClearAlpha();
+      renderer.setRenderTarget(this.pRT);
+      renderer.setClearColor(0x000000, 1); renderer.clear(true, false, false);
+      renderer.autoClear = false;
+      this.zq.material.uniforms.tDepth.value = readBuffer.depthTexture;
+      this.zq.render(renderer);
+      renderer.render(this.fxScene, cam);
+      renderer.setClearColor(_cc, ca);
+      this.comp.material.uniforms.tFX.value = this.pRT.texture;
+      renderer.setRenderTarget(out);
+      this.comp.render(renderer);
+    } else {
+      FXU.uRes.value.set(readBuffer.width, readBuffer.height);
+      renderer.autoClear = false;
+      renderer.setRenderTarget(out);
+      renderer.render(this.fxScene, cam);
+    }
     renderer.autoClear = ac;
   }
 }
@@ -221,7 +297,8 @@ export class Post {
     if (soft) rt.depthTexture = new THREE.DepthTexture(size.x, size.y);
     this.composer = new EffectComposer(renderer, rt);
     this.composer.setPixelRatio(renderer.getPixelRatio());
-    this.composer.addPass(new SceneFXPass(scene, camera, fx && fx.fxScene, soft));
+    this.sceneFX = new SceneFXPass(scene, camera, fx && fx.fxScene, soft, touch);
+    this.composer.addPass(this.sceneFX);
     this.haze = soft && !touch ? new HazePass(camera, fx) : null;
     if (this.haze) this.composer.addPass(this.haze);
     this.ao = new GameAO(scene, camera, Math.floor(size.x / 2), Math.floor(size.y / 2), undefined, { radius: 2.2, distanceExponent: 1.5, thickness: 2.5, scale: 1.7, samples: 12 }, { samples: 12, rings: 2, radius: 6 });

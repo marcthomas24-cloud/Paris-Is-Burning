@@ -189,6 +189,8 @@ const VERT = (fire) => `
     for (int i = 0; i < 7; i++) { vec3 dd = iOff - uLights[i].xyz; gl += uLightC[i] * (uLights[i].w / (1.0 + dot(dd, dd) * 0.3)); }`}
     vGlow = gl;
     gl_Position = projectionMatrix * mv;
+    // nothing to draw (faded right out, or too close): off screen, so none of it is shaded
+    if (iCol.a * vNear <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   }`;
 
 const FRAG_COMMON = `

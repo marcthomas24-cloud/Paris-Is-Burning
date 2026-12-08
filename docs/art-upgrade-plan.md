@@ -369,10 +369,54 @@ test machine) and the crowd's animation on the CPU (about 3 ms).
 Seeded runs are unchanged: Levels 1, 2, 3, 5 and 6 match for 12 s, and the Level 1 bot run
 gives the same result.
 
+## Slice 13: cheaper smoke and fire on phones and tablets (done)
+
+Changes in `post.js` and `effects.js`.
+
+The cost is the smoke. Its billboards are large and soft and stack up: summed, they cover the
+screen about 18 times over on Levels 1 and 3 and about 46 times on Level 2 (before the depth
+test throws out what is behind buildings). Fire is a few per cent of that.
+
+- **Smoke and fire drawn at half resolution on touch** (a quarter of the pixels), then laid over
+  the scene. The half-size layer keeps both what the particles add and how much of the scene
+  still shows through, so the result is the same blend. It gets a depth of its own first (the
+  farthest of each 2×2 block of the scene's), so smoke behind a building is still skipped before
+  it is shaded; the soft edges, read from the full-size depth, do the exact hiding.
+- **No particle pass on frames without particles** (every device). An empty draw into the
+  multisampled scene buffer still costs a resolve of the whole buffer, about 1.3 ms here.
+- **Billboards with nothing to show are not drawn** (every device): faded right out, or too
+  close to the camera. They used to be rasterised and thrown away pixel by pixel.
+- The particles are simulated exactly as before, so there are as many as before and seeded runs
+  are unchanged. Spawning fewer would have drawn fewer random numbers and made touch runs drift
+  from desktop ones.
+
+GPU time of the particle drawing alone, touch mode, 1024×768, alternating the two ways of
+drawing on the same frame (development machine, AMD integrated GPU; not a phone):
+
+| View | Full resolution | Half resolution |
+|---|---|---|
+| Level 2, street | 14.7 ms | 8.5 ms |
+| Level 2, play camera | 15.8 ms | 8.0 ms |
+| Level 1, street | 10.6 ms | 7.9 ms |
+| Level 1, play camera | 10.7 ms | 7.7 ms |
+| Level 3, street | 8.2 ms | 5.9 ms |
+| Level 3, play camera | 9.6 ms | 8.3 ms |
+
+Each figure includes fixed costs of about 4.5 ms (full) and 5.5 ms (half) that are paid even
+with nothing to draw: mostly resolving the multisampled buffer, plus the half-size layer's
+depth, clear and blend. Without them the smoke itself goes from about 10 ms to about 3 ms on
+Level 2 and from about 6 ms to about 2.5 ms on Level 1. A phone, which is usually limited by
+pixels shaded, should gain more than this machine, but that is untested. Whole frames on this
+machine barely change (0–10%), because here they are held up elsewhere.
+
+The picture: from a fixed camera, the same frame drawn both ways differs by about 0.1 out of 255
+on average; close up, flame edges are a touch softer and there are no halos round people or
+cars. Levels 1, 2, 3, 5 and 6 match for 12 s, and the Level 1 bot run gives the same result.
+
 ## Next slices
 
-Candidates if the upgrade continues: cheaper particles on touch (fewer, smaller, lower
-resolution), and a test on a real phone.
+Candidates if the upgrade continues: a test on a real phone; on touch, fewer resolves of the
+multisampled scene buffer (each costs about 1.3 ms here), or no multisampling there at all.
 
 ## Asset sourcing
 
