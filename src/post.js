@@ -104,7 +104,8 @@ class SceneFXPass extends RenderPass {
     // no particles: no pass (even an empty render into the multisampled buffer pays for resolving it)
     if (!this.fxScene.children.some((o) => o.visible && o.geometry && o.geometry.instanceCount > 0)) return;
     const cam = this.camera;
-    const half = this.half && this.soft;
+    // (a buffer that is not multisampled can't be read for depth while drawn into: own layer then)
+    const half = this.soft && (this.half || !readBuffer.samples);
     this._blend(half);
     FXU.tDepth.value = this.soft ? readBuffer.depthTexture : null;
     FXU.uDepthP.value.set(cam.near, cam.far, this.soft ? 1 : 0, 1);
@@ -222,20 +223,23 @@ class HazePass extends Pass {
 // mapping and the sRGB transfer as three's OutputPass does them, then chromatic fringing towards
 // the edges, a vignette and fine film grain. The fringe reads the image at three points, so
 // each of them is graded and tone-mapped before its channel is taken.
+// Phones and tablets (FXAA): the scene is drawn without multisampling, so its edges are smoothed
+// here instead (FXAA after Timothy Lottes: where the brightness steps, blend along the edge).
+// The fringe is left out there, as its channels would be read off the unsmoothed image, except
+// while the officer is hurt, when it is part of the effect.
 const LookShader = {
-  uniforms: { tDiffuse: { value: null }, uSmoke: { value: 0 }, uTime: { value: 0 }, uHurt: { value: 0 }, toneMappingExposure: { value: 1 } },
+  uniforms: { tDiffuse: { value: null }, uSmoke: { value: 0 }, uTime: { value: 0 }, uHurt: { value: 0 }, uPx: { value: new THREE.Vector2(1, 1) }, toneMappingExposure: { value: 1 } },
   vertexShader: `precision highp float;
     uniform mat4 modelViewMatrix; uniform mat4 projectionMatrix;
     attribute vec3 position; attribute vec2 uv; varying vec2 vUv;
     void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `precision highp float;
-    uniform sampler2D tDiffuse; uniform float uSmoke, uTime, uHurt;
+    uniform sampler2D tDiffuse; uniform float uSmoke, uTime, uHurt; uniform vec2 uPx;
     #include <tonemapping_pars_fragment>
     #include <colorspace_pars_fragment>
     varying vec2 vUv;
     float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
-    vec3 look(vec2 uv){
-      vec3 c = texture2D(tDiffuse, uv).rgb;           // linear HDR
+    vec3 grade(vec3 c){                               // linear HDR in, display out
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
       // split toning: teal-grey shadows, amber highlights
       vec3 shadowTint = vec3(0.90, 0.98, 1.06);
@@ -251,13 +255,37 @@ const LookShader = {
       c = ACESFilmicToneMapping(c);
       return sRGBTransferOETF(vec4(c, 1.0)).rgb;
     }
+    vec3 look(vec2 uv){ return grade(texture2D(tDiffuse, uv).rgb); }
+    #ifdef FXAA
+    vec3 T(vec2 uv){ return texture2D(tDiffuse, uv).rgb; }
+    // perceptual brightness of an HDR colour, roughly as it will be seen after tone mapping
+    float Y(vec3 c){ float l = dot(c, vec3(0.299, 0.587, 0.114)); return sqrt(l / (1.0 + l)); }
+    vec3 fxaa(vec2 uv){
+      vec3 m = T(uv);
+      float lNW = Y(T(uv + vec2(-1.0, -1.0) * uPx)), lNE = Y(T(uv + vec2(1.0, -1.0) * uPx));
+      float lSW = Y(T(uv + vec2(-1.0, 1.0) * uPx)), lSE = Y(T(uv + vec2(1.0, 1.0) * uPx)), lM = Y(m);
+      float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE))), lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
+      if (lMax - lMin < max(0.0312, lMax * 0.125)) return m;   // no edge here
+      vec2 dir = vec2(-((lNW + lNE) - (lSW + lSE)), (lNW + lSW) - (lNE + lSE));
+      float red = max((lNW + lNE + lSW + lSE) * 0.03125, 1.0 / 128.0);
+      dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + red), -8.0, 8.0) * uPx;
+      vec3 a = 0.5 * (T(uv - dir / 6.0) + T(uv + dir / 6.0));
+      vec3 b = a * 0.5 + 0.25 * (T(uv - dir * 0.5) + T(uv + dir * 0.5));
+      float lB = Y(b);
+      return (lB < lMin || lB > lMax) ? a : b;
+    }
+    #endif
     void main(){
       vec2 uv = vUv;
       // faint chromatic fringing towards the edges
       vec2 d = uv - 0.5;
       float r2 = dot(d, d);
       vec2 o = d * 0.0035 * (1.0 + uHurt * 4.0);
+      #ifdef FXAA
+      vec3 c = uHurt > 0.001 ? vec3(look(uv + o).r, look(uv).g, look(uv - o).b) : grade(fxaa(uv));
+      #else
       vec3 c = vec3(look(uv + o).r, look(uv).g, look(uv - o).b);
+      #endif
       float vig = smoothstep(0.85, 0.18, r2 * 1.6);
       c *= mix(0.62, 1.0, vig);
       float g = hash(uv * vec2(1920.0, 1080.0) + fract(uTime * 7.3)) - 0.5;
@@ -266,10 +294,11 @@ const LookShader = {
     }`,
 };
 class LookPass extends Pass {
-  constructor(renderer) {
+  constructor(renderer, { fxaa = false } = {}) {
     super();
     this.uniforms = THREE.UniformsUtils.clone(LookShader.uniforms);
     const defines = {};
+    if (fxaa) defines.FXAA = '';
     if (THREE.ColorManagement.getTransfer(renderer.outputColorSpace) === THREE.SRGBTransfer) defines.SRGB_TRANSFER = '';
     if (renderer.toneMapping === THREE.ACESFilmicToneMapping) defines.ACES_FILMIC_TONE_MAPPING = '';
     this.material = new THREE.RawShaderMaterial({ name: 'LookShader', uniforms: this.uniforms, defines, vertexShader: LookShader.vertexShader, fragmentShader: LookShader.fragmentShader, depthTest: false, depthWrite: false });
@@ -277,6 +306,7 @@ class LookPass extends Pass {
   }
   render(renderer, writeBuffer, readBuffer) {
     this.uniforms.tDiffuse.value = readBuffer.texture;
+    this.uniforms.uPx.value.set(1 / readBuffer.width, 1 / readBuffer.height);
     this.uniforms.toneMappingExposure.value = renderer.toneMappingExposure;
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
     this.quad.render(renderer);
@@ -285,15 +315,19 @@ class LookPass extends Pass {
 }
 
 export class Post {
-  // touch: phones and tablets: no heat shimmer, a smaller bloom
+  // touch: phones and tablets: no multisampling (FXAA in the look pass instead), smoke and fire
+  // at half resolution, no heat shimmer, a smaller bloom
   constructor(renderer, scene, camera, fx = null, { touch = false } = {}) {
     this.bloomDiv = touch ? 4 : 2.5;
     this.renderer = renderer;
     const size = renderer.getSize(new THREE.Vector2());
-    const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 2 });
+    // every draw into a multisampled buffer ends with resolving it into a texture (about 1.3 ms
+    // a time on the test machine, twice a frame): phones skip it
+    const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: touch ? 0 : 2 });
     // the scene's depth, for the particles' soft edges and the heat shimmer. Read while the
-    // particles draw, it must not be the buffer they draw into: only safe multisampled.
-    const soft = !!fx && renderer.capabilities.maxSamples > 0;
+    // particles draw, it must not be the buffer they draw into: safe when it is multisampled
+    // (they read the resolved copy) or when they draw into a layer of their own (touch)
+    const soft = !!fx && (touch || renderer.capabilities.maxSamples > 0);
     if (soft) rt.depthTexture = new THREE.DepthTexture(size.x, size.y);
     this.composer = new EffectComposer(renderer, rt);
     this.composer.setPixelRatio(renderer.getPixelRatio());
@@ -306,7 +340,7 @@ export class Post {
     this.composer.addPass(this.ao);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / this.bloomDiv, size.y / this.bloomDiv), 0.55, 0.6, 0.92);
     this.composer.addPass(this.bloom);
-    this.look = new LookPass(renderer);
+    this.look = new LookPass(renderer, { fxaa: touch });
     this.composer.addPass(this.look);
   }
   setAO(on) { this.ao.enabled = !!on; }

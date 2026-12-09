@@ -413,10 +413,39 @@ The picture: from a fixed camera, the same frame drawn both ways differs by abou
 on average; close up, flame edges are a touch softer and there are no halos round people or
 cars. Levels 1, 2, 3, 5 and 6 match for 12 s, and the Level 1 bot run gives the same result.
 
+## Slice 14: no multisampling on phones and tablets (done)
+
+Changes in `post.js` only; desktop is unchanged.
+
+- **The scene is drawn without multisampling on touch.** The 2× multisampled, half-float scene
+  buffer cost twice: drawing into it, and resolving it into a texture after every draw into it
+  (about 1.3 ms a time here, twice a frame).
+- **FXAA instead**, folded into the look pass, so there is no extra full-screen pass: where the
+  brightness steps between neighbouring pixels it blends along the edge (after Timothy Lottes'
+  FXAA); flat areas cost one extra test. Edges look about as smooth as with multisampling; leaves
+  and lamp glints are a little crisper.
+- **The faint colour fringe towards the screen's edges is left out on touch**, as its red and
+  blue would be read off the unsmoothed image and bring the jagged edges back in colour. It
+  still comes in while the officer is hurt, where it is part of the effect.
+- Without multisampling, the particles can't read the scene's depth while drawing into the
+  scene's own buffer, so on touch they always take the half-size layer (slice 13), which they
+  were doing already.
+
+Whole frames, GPU time, touch mode, 1024×768, development machine (AMD integrated GPU, not a
+phone); the same calibration each run, medians of two or three runs:
+
+| Level | Multisampled | No multisampling + FXAA |
+|---|---|---|
+| 1 | 42 ms | 33 ms |
+| 2 | 35 ms | 25 ms |
+| 3 | 37 ms | 27 ms |
+
+About a quarter less on each. Seeded runs are unchanged (Levels 1, 2, 3, 5 and 6 match for 12 s,
+and the Level 1 bot run gives the same result).
+
 ## Next slices
 
-Candidates if the upgrade continues: a test on a real phone; on touch, fewer resolves of the
-multisampled scene buffer (each costs about 1.3 ms here), or no multisampling there at all.
+Candidates if the upgrade continues: a test on a real phone.
 
 ## Asset sourcing
 
